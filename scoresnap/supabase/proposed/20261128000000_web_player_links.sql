@@ -41,12 +41,10 @@ CREATE TABLE public.player_link_members (
   contest_id uuid NOT NULL REFERENCES public.contests(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   token_hash text NOT NULL REFERENCES public.player_links(token_hash) ON DELETE CASCADE,
-  -- Emptied, not deleted, if the organizer takes that player out of the round: the record that
-  -- this person came in by link must outlive the player they picked. (Delta review 3, sibling case.)
-  player_id uuid,
+  player_id uuid NOT NULL,
   joined_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (contest_id, user_id),
-  FOREIGN KEY (player_id, contest_id) REFERENCES public.contest_players(id, contest_id) ON DELETE SET NULL (player_id)
+  FOREIGN KEY (player_id, contest_id) REFERENCES public.contest_players(id, contest_id) ON DELETE CASCADE
 );
 
 -- Group host: whoever took a group's card first, on the web or in the app.
@@ -202,9 +200,7 @@ BEGIN
  UPDATE public.contest_memberships m SET status='revoked',updated_at=now() WHERE m.contest_id=$1 AND m.role='scorer' AND m.status='approved'
   AND m.user_id IN (SELECT j.user_id FROM public.player_link_members j WHERE j.contest_id=$1);
  GET DIAGNOSTICS n = ROW_COUNT;
- -- The record of who came in by link is KEPT. It is what stops a web guest, removed or not, from
- -- inheriting the round if the organizer later deletes their account, and what a rollback
- -- uses to find them. (Delta review 3.)
+ DELETE FROM public.player_link_members j WHERE j.contest_id=$1;
  UPDATE public.contests SET sync_revision=sync_revision+1 WHERE id=$1;
  RETURN jsonb_build_object('status','revoked','members',n);
 END $$;
@@ -258,8 +254,7 @@ BEGIN
   RAISE EXCEPTION USING ERRCODE='23505', MESSAGE='ALREADY_APPROVED'; END IF;
  -- A member the host removed does not come back through the same link.
  IF existing.status='revoked' THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='FORBIDDEN'; END IF;
- -- Counts web scorers who are in the round now; people whose links were ended stay on record but do not use up the limit.
- IF existing.user_id IS NULL AND (SELECT count(*) FROM public.player_link_members j JOIN public.contest_memberships m ON m.contest_id=j.contest_id AND m.user_id=j.user_id AND m.status='approved' WHERE j.contest_id=cid)>=200 THEN
+ IF existing.user_id IS NULL AND (SELECT count(*) FROM public.player_link_members j WHERE j.contest_id=cid)>=200 THEN
   RAISE EXCEPTION USING ERRCODE='54000', MESSAGE='MEMBER_LIMIT'; END IF;
  INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES(cid,uid,'scorer',NULL,'approved')
   ON CONFLICT (contest_id,user_id) DO UPDATE SET role='scorer',player_id=NULL,status='approved',updated_at=now();
@@ -483,33 +478,7 @@ GRANT EXECUTE ON FUNCTION public.create_player_link(uuid),public.create_spectato
 -- The spectator board is the one function a visitor with no session may call.
 GRANT EXECUTE ON FUNCTION public.spectator_board(text) TO anon,authenticated,service_role;
 
--- THE ONE CHANGE TO AN EXISTING FUNCTION IN THIS FILE. (Package review B; delta review 1.)
--- When an organizer deletes their account, public.purge_account hands their rounds to someone
--- else who has a membership in the round. This file adds two new ways to get a membership
--- that anyone holding a code or a link can use (watchers, web guests), so that rule would let
--- a stranger inherit a round. The one change: a membership made by a player link or by a code
--- is not eligible. Everything else is exactly as it is today, so no round that passes to
--- someone today stops passing to them, and no score that survives today is deleted.
--- New case only: a round whose only other people came in by link or code has nobody eligible
--- and is removed with its organizer, as a round with nobody else in it already is. What should
--- happen then is an open question for the owner (AUG-1601).
--- One WHERE clause gains two lines; owner, grants and settings are kept. It refuses to run
--- unless the function is exactly production's, and checks the result.
-DO $purge$
-DECLARE def text; body text; o oid := 'public.purge_account(uuid)'::regprocedure;
-BEGIN
- SELECT p.prosrc, pg_get_functiondef(p.oid) INTO body, def FROM pg_proc p WHERE p.oid=o;
- IF md5(body) IS DISTINCT FROM '16712b9d8713a846eb83585b4e6ad714' THEN RAISE EXCEPTION 'purge_account is not the expected version (before)'; END IF;
- IF (length(def)-length(replace(def,$a$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
-$a$,'')))<>length($a$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
-$a$) THEN
-  RAISE EXCEPTION 'purge_account: the successor rule was not found exactly once'; END IF;
- EXECUTE replace(def,$a$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
-$a$,$c$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
-        AND NOT EXISTS (SELECT 1 FROM public.player_link_members j WHERE j.contest_id = cid AND j.user_id = m.user_id)
-        AND NOT EXISTS (SELECT 1 FROM public.watch_code_members w WHERE w.contest_id = cid AND w.user_id = m.user_id)
-$c$);
- IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid=o) IS DISTINCT FROM '4aaec7c8c23f967e07efad265980665f' THEN RAISE EXCEPTION 'purge_account did not end as the reviewed body'; END IF;
-END $purge$;
+-- This file changes NO existing function. public.purge_account is left exactly as production
+-- has it. (AUG-1601: its succession rule was cut out of this file; see the open question on AUG-1684.)
 NOTIFY pgrst, 'reload schema';
 COMMIT;
