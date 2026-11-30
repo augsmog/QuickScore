@@ -10,8 +10,8 @@ Written, not run. **Every step marked OWNER needs his yes in owner-chat first. N
 
 ## Preconditions (all must be true; each is checked, not assumed)
 
-1. Delta review PASS on the exact commit being built (AUG-1601), and the owner's yes to apply the two server files, in this order: `20261128000000_web_player_links.sql`, `20261128020000_web_purge_succession.sql`, `20261128010000_web_score_rules.sql`. The staging site must point at a backend that has them. If the hosted project is production Supabase, applying them is **OWNER** (production database).
-2. A read-back after applying: `purge_account` md5 `d18b8f60efe4e41063bed575ffe2ffe1`, `submit_score` md5 `d3b8758c06e5ed0a624ffaf8adf215b1`, six new tables present (see `e2e/web-links/rehearse-rollback.sh` for the exact queries).
+1. Delta review PASS on the exact commit being built (AUG-1601), and the owner's yes to apply the two server files, in this order: `20261128000000_web_player_links.sql` (this file also adds `contest_memberships.grant_source` with a trigger and changes `purge_account`; it is not add-only), then `20261128010000_web_score_rules.sql`. The staging site must point at a backend that has them. If the hosted project is production Supabase, applying them is **OWNER** (production database).
+2. A read-back after applying: `purge_account` md5 `f74708e509c419e0f7aab93e40f97bc9`, `submit_score` md5 `d3b8758c06e5ed0a624ffaf8adf215b1`, six new tables present and the `grant_source` column (see `e2e/web-links/rehearse-rollback.sh` for the exact queries).
 3. Build variables in the shell, never in a file: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY` (the build refuses to run without them), plus the flags used by `e2e/web-links/run.sh` (`EXPO_PUBLIC_FEATURE_ACCOUNT_HANDOFF=false`, `EXPO_PUBLIC_PRO_ENABLED=false`, `EXPO_PUBLIC_FEATURE_LEAGUES=false`, `EXPO_PUBLIC_FEATURE_NATIVE_LINKS=false`).
 
 ## Stage 1: staging deploy (AUG-1755). OWNER yes to deploy.
@@ -35,7 +35,7 @@ A preview deployment of the same project on branch `web-staging`. It does not to
 1. Fastest: Pages dashboard > snapscore-site > Deployments > the id recorded in Stage 2 step 1 > Rollback. Or `POST /accounts/{account}/pages/projects/snapscore-site/deployments/{id}/rollback`.
 2. Check: `curl -sI https://snapscore.autumn8.me/join/x` no longer serves the app shell (404 or the static 404), `/privacy/` unchanged.
 3. This restores the static pages only. It does not undo database files and does not touch the app, Supabase or App Store Connect. If the app's "share" features are live in a build already in users' hands, links they sent will 404 until the next deploy: say so on the ticket.
-4. Database rollback is separate and ordered: `rollbacks/20261128020000_web_purge_succession.sql`, then `rollbacks/20261128010000_web_score_rules.sql`, then `rollbacks/20261128000000_web_player_links.sql`. Scores entered by web guests stay (accepted score events are never deleted by a rollback). OWNER yes before running any of them.
+4. Database rollback is separate and ordered: `rollbacks/20261128010000_web_score_rules.sql`, then `rollbacks/20261128000000_web_player_links.sql` (it refuses with the exact text `Roll back 20261128010000_web_score_rules.sql first` otherwise). **The links rollback DELETES every membership a link or watch code created that nobody has since approved or appointed**, drops `grant_source`, and puts `purge_account` back to production's (`16712b9d8713a846eb83585b4e6ad714`). Scores entered by web guests stay (accepted score events are never deleted by a rollback). OWNER yes before running any of them.
 
 ## Not covered here
 
