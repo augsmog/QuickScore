@@ -23,6 +23,31 @@
 -- authorize exactly the group, and revoke_membership already removes them.
 BEGIN;
 
+-- WHERE EACH MEMBERSHIP CAME FROM (AUG-1601, AUG-1831). One nullable column on the membership row
+-- itself: 'link' = made by a player link, 'code' = made by a watch code, NULL = app approval,
+-- organizer appointment, or a membership that existed before this file. Every GRANT (a write that
+-- makes a membership approved with a new role, status or player) overwrites it; removing or
+-- revoking a member keeps it, so a removed entrant stays identifiable. Only the link and code functions below
+-- set it (through a transaction-local setting they clear straight after), so a later app approval
+-- or appointment of the same person turns it back to NULL. The source moves and goes with the row.
+-- Succession (purge_account, end of this file) reads it; nothing else decides who may inherit.
+ALTER TABLE public.contest_memberships ADD COLUMN grant_source text CHECK (grant_source IN ('link','code'));
+CREATE FUNCTION public.set_membership_grant_source() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  NEW.grant_source := nullif(current_setting('snapscore.grant_source',true),'');
+ ELSIF NEW.status='approved' AND (NEW.role IS DISTINCT FROM OLD.role OR NEW.status IS DISTINCT FROM OLD.status OR NEW.player_id IS DISTINCT FROM OLD.player_id) THEN
+  NEW.grant_source := nullif(current_setting('snapscore.grant_source',true),'');
+ ELSE
+  NEW.grant_source := OLD.grant_source;
+ END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION public.set_membership_grant_source() FROM PUBLIC,anon,authenticated;
+CREATE TRIGGER contest_memberships_grant_source BEFORE INSERT OR UPDATE ON public.contest_memberships
+ FOR EACH ROW EXECUTE FUNCTION public.set_membership_grant_source();
+
 CREATE TABLE public.player_links (
   token_hash text PRIMARY KEY,
   kind text NOT NULL DEFAULT 'player' CHECK (kind IN ('player','spectator')),
@@ -250,14 +275,16 @@ BEGIN
  -- Nor any other membership a link did not create: a scorer the organizer appointed, or a
  -- join request still waiting, stays exactly as it is. (Review finding 6.)
  IF existing.user_id IS NOT NULL AND existing.status<>'revoked'
-   AND NOT EXISTS(SELECT 1 FROM public.player_link_members j WHERE j.contest_id=cid AND j.user_id=uid) THEN
+   AND existing.grant_source IS DISTINCT FROM 'link' THEN
   RAISE EXCEPTION USING ERRCODE='23505', MESSAGE='ALREADY_APPROVED'; END IF;
  -- A member the host removed does not come back through the same link.
  IF existing.status='revoked' THEN RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='FORBIDDEN'; END IF;
  IF existing.user_id IS NULL AND (SELECT count(*) FROM public.player_link_members j WHERE j.contest_id=cid)>=200 THEN
   RAISE EXCEPTION USING ERRCODE='54000', MESSAGE='MEMBER_LIMIT'; END IF;
+ PERFORM set_config('snapscore.grant_source','link',true);
  INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES(cid,uid,'scorer',NULL,'approved')
   ON CONFLICT (contest_id,user_id) DO UPDATE SET role='scorer',player_id=NULL,status='approved',updated_at=now();
+ PERFORM set_config('snapscore.grant_source','',true);
  UPDATE public.round_scorer_scopes s SET status='revoked' WHERE s.contest_id=cid AND s.user_id=uid;
  INSERT INTO public.round_scorer_scopes(contest_id,round_id,group_id,user_id,status)
   SELECT a.contest_id,a.round_id,a.group_id,uid,'approved' FROM public.round_player_assignments a WHERE a.contest_id=cid AND a.player_id=$2
@@ -384,7 +411,9 @@ BEGIN
  INSERT INTO public.sync_join_budgets AS b VALUES('watch:contest:'||cid::text,bucket,1) ON CONFLICT(scope) DO UPDATE SET
   attempts=CASE WHEN b.window_start=bucket THEN least(b.attempts+1,301) ELSE 1 END,window_start=bucket RETURNING attempts INTO n;
  IF n>60 THEN RETURN '{"status":"unknown"}'::jsonb; END IF;
+ PERFORM set_config('snapscore.grant_source','code',true);
  INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES(cid,uid,'viewer',NULL,'approved');
+ PERFORM set_config('snapscore.grant_source','',true);
  INSERT INTO public.watch_code_members(contest_id,user_id) VALUES(cid,uid);
  RETURN jsonb_build_object('status','watching','contest_id',cid);
 END $$;
@@ -478,7 +507,32 @@ GRANT EXECUTE ON FUNCTION public.create_player_link(uuid),public.create_spectato
 -- The spectator board is the one function a visitor with no session may call.
 GRANT EXECUTE ON FUNCTION public.spectator_board(text) TO anon,authenticated,service_role;
 
--- This file changes NO existing function. public.purge_account is left exactly as production
--- has it. (AUG-1601: its succession rule was cut out of this file; see the open question on AUG-1684.)
+-- THE ONE CHANGE TO AN EXISTING FUNCTION IN THIS FILE: who inherits a round (AUG-1601, AUG-1831).
+-- When an organizer deletes their account, public.purge_account hands their rounds to the first
+-- other member by user id. This file adds two ways to get a membership that anyone holding a link or
+-- a code can use, so that rule would let a stranger inherit a round. The owner's recorded choice:
+-- an account in a round only by link or by code never inherits it, current or ended; if nobody else
+-- is left, the round goes with its organizer (as a round with nobody else in it already does).
+-- The successor is now an APPROVED, not revoked membership whose current source is app approval or
+-- appointment (grant_source IS NULL), plus the bound-player branch exactly as before. One WHERE
+-- clause gains two lines; owner, grants and settings are kept. It refuses to run unless the function
+-- is exactly production's, and checks the result. Because it is in this file, it applies and rolls
+-- back with the links and can never be applied without them.
+DO $purge$
+DECLARE def text; body text; o oid := 'public.purge_account(uuid)'::regprocedure;
+BEGIN
+ SELECT p.prosrc, pg_get_functiondef(p.oid) INTO body, def FROM pg_proc p WHERE p.oid=o;
+ IF md5(body) IS DISTINCT FROM '16712b9d8713a846eb83585b4e6ad714' THEN RAISE EXCEPTION 'purge_account is not the expected version (before)'; END IF;
+ IF (length(def)-length(replace(def,$a$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
+$a$,'')))<>length($a$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
+$a$) THEN
+  RAISE EXCEPTION 'purge_account: the successor rule was not found exactly once'; END IF;
+ EXECUTE replace(def,$a$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
+$a$,$c$      WHERE m.contest_id = cid AND m.user_id <> p_user_id
+        AND m.status = 'approved'
+        AND m.grant_source IS NULL
+$c$);
+ IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid=o) IS DISTINCT FROM 'f74708e509c419e0f7aab93e40f97bc9' THEN RAISE EXCEPTION 'purge_account did not end as the reviewed body'; END IF;
+END $purge$;
 NOTIFY pgrst, 'reload schema';
 COMMIT;

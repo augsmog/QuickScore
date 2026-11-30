@@ -54,11 +54,14 @@ qf "$work/sql/offline-bootstrap.sql" >"$work/apply.log" 2>&1
 qf "$work/sql/stubs.sql" >>"$work/apply.log" 2>&1
 for m in "$work"/sql/migrations/*.sql; do qf "$m" >>"$work/apply.log" 2>&1 || { echo "FAILED $m"; tail -5 "$work/apply.log"; exit 1; }; done
 # Proposals already live in production, then the two under test.
-for p in 20261031230000_restore_game_settings 20261101020000_owner_discovery 20261101190000_owner_invite_snapshot 20261128000000_web_player_links 20261128010000_web_score_rules 20261128020000_web_purge_succession; do
+for p in 20261031230000_restore_game_settings 20261101020000_owner_discovery 20261101190000_owner_invite_snapshot 20261128000000_web_player_links 20261128010000_web_score_rules; do
   qf "$work/sql/proposed/$p.sql" >>"$work/apply.log" 2>&1 || { echo "FAILED $p"; tail -5 "$work/apply.log"; exit 1; }; done
-qf "$app/supabase/tests/web-player-links.sql" | grep -q 'PASS: web player links' && echo "PASS  server test (supabase/tests/web-player-links.sql)"
-qf "$app/supabase/tests/web-score-rules.sql" | grep -q 'PASS: web score rules' && echo "PASS  server test (supabase/tests/web-score-rules.sql)"
-qf "$app/supabase/tests/web-review-findings.sql" | grep -q 'PASS: web review findings' && echo "PASS  server test (supabase/tests/web-review-findings.sql)"
+# A server suite that does not print its PASS line stops the whole run (non-zero exit).
+suite() { local f=$1 pass=$2; if qf "$app/supabase/tests/$f" | grep -q "$pass"; then echo "PASS  server test (supabase/tests/$f)"; else echo "FAIL  server test (supabase/tests/$f)"; exit 1; fi; }
+suite web-player-links.sql "PASS: web player links"
+suite web-score-rules.sql "PASS: web score rules"
+suite web-review-findings.sql "PASS: web review findings"
+suite web-purge-cut.sql "PASS: web purge cut"
 token=$(qf "$work/sql/seed.sql" -At | tail -1)
 dist=${DIST:-}
 if [ -z "$dist" ]; then

@@ -178,7 +178,22 @@ SELECT pg_temp.assert((pg_temp.w('4',3,8)->>'status')='accepted','a broken heade
 RESET ROLE;
 SELECT pg_temp.assert(NOT has_function_privilege('authenticated','public.client_shows_held_changes()','execute'),'the header check is internal');
 
--- Package review B (who inherits a round when the organizer deletes their account) is NOT decided
--- in this file any more: the purge_account change was cut out. See tests/web-purge-cut.sql.
+-- Package review B (ownership), restored (review 476a5d14 finding 4). Real states from the sections above:
+-- users 2 and 3 came in by link (3 was removed), 5 by watch code, 6 has a request waiting, 7 was appointed
+-- as a scorer, 4 (Dave) is the approved player. The organizer ends the links, then deletes their account.
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims='{"sub":"81000000-0000-0000-0000-000000000001","is_anonymous":false,"role":"authenticated"}';
+SELECT pg_temp.assert(public.revoke_player_links('82000000-0000-0000-0000-000000000001')->>'status'='revoked','the organizer ends the player links');
+RESET ROLE;
+-- Eligibility is on the membership row, so losing the separate link records changes nothing (cascade, handoff, rollback all lose them).
+DELETE FROM public.player_link_members WHERE contest_id='82000000-0000-0000-0000-000000000001';
+DELETE FROM public.watch_code_members WHERE contest_id='82000000-0000-0000-0000-000000000001';
+SELECT public.purge_account('81000000-0000-0000-0000-000000000001');
+SELECT pg_temp.assert((SELECT owner_id FROM public.contests WHERE id='82000000-0000-0000-0000-000000000001')='81000000-0000-0000-0000-000000000004','the round passes to the approved player, not to a web guest, a watcher or a waiting request');
+-- Repeated succession: the approved player deletes too; the next in line is the appointed scorer, never a link or code entrant.
+SELECT public.purge_account('81000000-0000-0000-0000-000000000004');
+SELECT pg_temp.assert((SELECT owner_id FROM public.contests WHERE id='82000000-0000-0000-0000-000000000001')='81000000-0000-0000-0000-000000000007','the round passed on again to the appointed scorer, not to web guest 2, 3, the watcher or the waiting request');
+-- Score survival: the round and its scores are still there after two owners deleted their accounts.
+SELECT pg_temp.assert((SELECT count(*) FROM public.score_events WHERE contest_id='82000000-0000-0000-0000-000000000001')>0,'and its scores are still there');
 SELECT 'PASS: web review findings' AS result;
 ROLLBACK;
