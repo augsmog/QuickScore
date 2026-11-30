@@ -10,6 +10,12 @@ UPDATE public.contest_memberships m SET status='revoked',updated_at=now()
  AND EXISTS(SELECT 1 FROM public.player_link_members j WHERE j.contest_id=m.contest_id AND j.user_id=m.user_id);
 UPDATE public.contests c SET sync_revision=sync_revision+1
  WHERE EXISTS(SELECT 1 FROM public.player_link_members j WHERE j.contest_id=c.id);
+-- Refuse while the succession file (20261128020000) is still applied: purge_account reads the tables dropped here.
+DO $$ BEGIN
+ IF (SELECT p.prosrc LIKE '%player_link_members%' FROM pg_proc p WHERE p.oid='public.purge_account(uuid)'::regprocedure) THEN
+  RAISE EXCEPTION 'Roll back 20261128020000_web_purge_succession.sql first';
+ END IF;
+END $$;
 -- Refuse while the score rules file is still applied: it calls objects dropped here.
 DO $$ BEGIN
  IF (SELECT p.prosrc LIKE '%score_flags%' FROM pg_proc p WHERE p.oid='public.submit_score(uuid,uuid,uuid,integer,text,integer,bigint,uuid,text,bigint)'::regprocedure) THEN

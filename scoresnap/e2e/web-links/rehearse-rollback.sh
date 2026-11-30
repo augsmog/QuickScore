@@ -24,7 +24,9 @@ q -f "$app/supabase/tests/web-score-rules.sql" | grep -c 'PASS: web score rules'
 q -f "$work/sql/rollbacks/20261128010000_web_score_rules.sql" >/dev/null; echo "rolled back:   $(state)"
 q -f "$work/sql/proposed/20261128010000_web_score_rules.sql" >/dev/null; echo "applied again: $(state)"
 q -f "$app/supabase/tests/web-score-rules.sql" | grep -c 'PASS: web score rules'
-for t in m4b-api m3-acl m5-security guest-write-guard legacy-compatibility web-player-links web-review-findings; do f="$app/supabase/tests/$t.sql"; [ -f "$f" ] && { q -f "$f" >"$work/t.log" 2>&1 && echo "ok $t" || { echo "FAILED $t"; tail -3 "$work/t.log"; }; }; done
+q -f "$work/sql/proposed/20261128020000_web_purge_succession.sql" >/dev/null; echo "succession applied: $(state)"
+q -f "$work/sql/rollbacks/20261128000000_web_player_links.sql" >/dev/null 2>&1 && echo "FAILED: links rollback ran with the succession file applied" || echo "links rollback refused while succession is applied (expected)"
+for t in m4b-api m3-acl m5-security guest-write-guard legacy-compatibility web-player-links web-review-findings web-purge-cut; do f="$app/supabase/tests/$t.sql"; [ -f "$f" ] && { q -f "$f" >"$work/t.log" 2>&1 && echo "ok $t" || { echo "FAILED $t"; tail -3 "$work/t.log"; }; }; done
 # Finding 6: a viewer and a scorer who were there before must survive the rollback; ones a code or link made must not.
 q -f "$app/e2e/web-links/seed.sql" >/dev/null
 C=72000000-0000-4000-8000-000000000001
@@ -33,6 +35,7 @@ insert into public.contest_memberships(contest_id,user_id,role,player_id,status)
 insert into public.round_scorer_scopes(contest_id,round_id,group_id,user_id,status) select a.contest_id,a.round_id,a.group_id,'7a000000-0000-4000-8000-000000000003','approved' from public.round_player_assignments a where a.contest_id='$C' limit 1;"
 code=$(q -Atc "select invite_code from public.contests where id='$C'")
 printf '%s\n' "begin; set local role authenticated; set local request.jwt.claims='{\"sub\":\"7a000000-0000-4000-8000-000000000002\",\"is_anonymous\":true,\"role\":\"authenticated\"}'; select 'watch by code: '||(public.watch_code('$code')->>'status'); commit;" | q -At
+q -f "$work/sql/rollbacks/20261128020000_web_purge_succession.sql" >/dev/null; echo "succession rolled back: $(state)"
 q -f "$work/sql/rollbacks/20261128010000_web_score_rules.sql" >/dev/null; q -f "$work/sql/rollbacks/20261128000000_web_player_links.sql" >/dev/null && echo "both rolled back: $(state)"
 q -Atc "select role||' '||case user_id when '7a000000-0000-4000-8000-000000000001' then 'there-before' when '7a000000-0000-4000-8000-000000000003' then 'there-before' else 'made-by-code' end||' -> '||status from public.contest_memberships where contest_id='$C' and user_id::text like '7a%' order by user_id"
 q -Atc "select 'old scorer scopes still approved: '||count(*) from public.round_scorer_scopes where user_id='7a000000-0000-4000-8000-000000000003' and status='approved'"

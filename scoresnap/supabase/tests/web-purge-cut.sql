@@ -51,25 +51,46 @@ RESET ROLE;
 SELECT pg_temp.assert((SELECT role||'/'||status FROM public.contest_memberships WHERE contest_id='92000000-0000-0000-0000-000000000001' AND user_id='91000000-0000-0000-0000-000000000002')='player/approved','the approved player is still a player');
 SELECT pg_temp.assert(NOT EXISTS(SELECT 1 FROM public.round_scorer_scopes WHERE contest_id='92000000-0000-0000-0000-000000000001' AND user_id='91000000-0000-0000-0000-000000000002' AND status='approved'),'and was given no scoring scope for the picked group');
 
--- Production's account deletion, UNCHANGED by the links file after the cut. Who can inherit a
--- round whose organizer deletes their account? These assertions record what production's rule
--- does with the new kinds of member. They are evidence for the open design question on AUG-1684,
--- not an endorsement.
--- Round 2 has only a link entrant (current), round 3 only an ended-link entrant, round 4 only a watcher.
-INSERT INTO auth.users(id) SELECT ('91000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid FROM generate_series(5,7)i;
+-- AUG-1831 (20261128020000_web_purge_succession.sql). When the organizer deletes their account, an
+-- account that is in the round only by player link or by watch code never inherits it, current or
+-- ended; if nobody else is left the round goes with its organizer. Everyone else inherits as today.
+-- Round 2: only a current link entrant. Round 3: only an entrant whose links ended (membership revoked,
+-- record deleted). Round 4: only a watcher. Round 5: a link entrant, a watcher and an ordinary member.
+-- Round 6: a member the host removed, and an ordinary member.
+INSERT INTO auth.users(id) SELECT ('91000000-0000-0000-0000-'||lpad(i::text,12,'0'))::uuid FROM generate_series(5,11)i;
 INSERT INTO public.contests(id,owner_id,name,course,protocol,sync_enabled,invite_code,bet_unit)
-SELECT ('92000000-0000-0000-0000-00000000000'||i)::uuid,('91000000-0000-0000-0000-00000000000'||(i+3))::uuid,'Round '||i,'{"name":"Course","holes":[{"num":1,"par":4,"hcp":1,"yards":400}]}',1,true,'CUT00'||i,5 FROM generate_series(2,4)i;
--- link entrant (a real account, user 2), current
+SELECT ('92000000-0000-0000-0000-00000000000'||i)::uuid,('91000000-0000-0000-0000-'||lpad((i+3)::text,12,'0'))::uuid,'Round '||i,'{"name":"Course","holes":[{"num":1,"par":4,"hcp":1,"yards":400}]}',1,true,'CUT00'||i,5 FROM generate_series(2,6)i;
+INSERT INTO public.contest_players(id,contest_id,name,sort_order) SELECT ('94000000-0000-0000-0000-00000000000'||i)::uuid,('92000000-0000-0000-0000-00000000000'||i)::uuid,'Matt',1 FROM generate_series(2,6)i;
+-- round 2: current link entrant (user 2), with the record
 INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES('92000000-0000-0000-0000-000000000002','91000000-0000-0000-0000-000000000002','scorer',NULL,'approved');
--- link entrant whose links ended: the organizer's end-links step leaves a revoked membership
+INSERT INTO public.player_links(token_hash,contest_id,kind) VALUES('cut-link-2','92000000-0000-0000-0000-000000000002','player');
+INSERT INTO public.player_link_members(contest_id,user_id,token_hash,player_id) VALUES('92000000-0000-0000-0000-000000000002','91000000-0000-0000-0000-000000000002','cut-link-2','94000000-0000-0000-0000-000000000002');
+-- round 3: ended entrant: the links-ending step leaves a revoked membership and no record
 INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES('92000000-0000-0000-0000-000000000003','91000000-0000-0000-0000-000000000002','scorer',NULL,'revoked');
--- watcher
+-- round 4: watcher by code
 INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES('92000000-0000-0000-0000-000000000004','91000000-0000-0000-0000-000000000004','viewer',NULL,'approved');
+INSERT INTO public.watch_code_members(contest_id,user_id) VALUES('92000000-0000-0000-0000-000000000004','91000000-0000-0000-0000-000000000004');
+-- round 5: link entrant (2), watcher (4) and an appointed scorer (3, the highest id so they would come last)
+INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES
+ ('92000000-0000-0000-0000-000000000005','91000000-0000-0000-0000-000000000002','scorer',NULL,'approved'),
+ ('92000000-0000-0000-0000-000000000005','91000000-0000-0000-0000-000000000004','viewer',NULL,'approved'),
+ ('92000000-0000-0000-0000-000000000005','91000000-0000-0000-0000-000000000003','scorer',NULL,'approved');
+INSERT INTO public.player_links(token_hash,contest_id,kind) VALUES('cut-link-5','92000000-0000-0000-0000-000000000005','player');
+INSERT INTO public.player_link_members(contest_id,user_id,token_hash,player_id) VALUES('92000000-0000-0000-0000-000000000005','91000000-0000-0000-0000-000000000002','cut-link-5','94000000-0000-0000-0000-000000000005');
+INSERT INTO public.watch_code_members(contest_id,user_id) VALUES('92000000-0000-0000-0000-000000000005','91000000-0000-0000-0000-000000000004');
+-- round 6: a scorer the host removed (user 2, lowest id) and an appointed scorer (3)
+INSERT INTO public.contest_memberships(contest_id,user_id,role,player_id,status) VALUES
+ ('92000000-0000-0000-0000-000000000006','91000000-0000-0000-0000-000000000002','scorer',NULL,'revoked'),
+ ('92000000-0000-0000-0000-000000000006','91000000-0000-0000-0000-000000000003','scorer',NULL,'approved');
 SELECT public.purge_account('91000000-0000-0000-0000-000000000005');
 SELECT public.purge_account('91000000-0000-0000-0000-000000000006');
 SELECT public.purge_account('91000000-0000-0000-0000-000000000007');
-SELECT pg_temp.assert((SELECT owner_id FROM public.contests WHERE id='92000000-0000-0000-0000-000000000002')='91000000-0000-0000-0000-000000000002','OPEN QUESTION, as production does today: a current link entrant inherits the round');
-SELECT pg_temp.assert((SELECT owner_id FROM public.contests WHERE id='92000000-0000-0000-0000-000000000003')='91000000-0000-0000-0000-000000000002','OPEN QUESTION, as production does today: an entrant whose link was ended (membership revoked) inherits the round');
-SELECT pg_temp.assert((SELECT owner_id FROM public.contests WHERE id='92000000-0000-0000-0000-000000000004')='91000000-0000-0000-0000-000000000004','OPEN QUESTION, as production does today: a watcher inherits the round');
+SELECT public.purge_account('91000000-0000-0000-0000-000000000008');
+SELECT public.purge_account('91000000-0000-0000-0000-000000000009');
+SELECT pg_temp.assert(NOT EXISTS(SELECT 1 FROM public.contests WHERE id='92000000-0000-0000-0000-000000000002'),'a current link entrant never inherits: the round goes with its organizer');
+SELECT pg_temp.assert(NOT EXISTS(SELECT 1 FROM public.contests WHERE id='92000000-0000-0000-0000-000000000003'),'an entrant whose links ended never inherits: the round goes with its organizer');
+SELECT pg_temp.assert(NOT EXISTS(SELECT 1 FROM public.contests WHERE id='92000000-0000-0000-0000-000000000004'),'a watcher by code never inherits: the round goes with its organizer');
+SELECT pg_temp.assert((SELECT owner_id FROM public.contests WHERE id='92000000-0000-0000-0000-000000000005')='91000000-0000-0000-0000-000000000003','with an ordinary member present, the round passes to them, not to the link entrant or watcher');
+SELECT pg_temp.assert((SELECT owner_id FROM public.contests WHERE id='92000000-0000-0000-0000-000000000006')='91000000-0000-0000-0000-000000000003','a member the host removed does not inherit');
 SELECT 'PASS: web purge cut' AS result;
 ROLLBACK;
