@@ -18,11 +18,10 @@ import {
   Camera,
   Edit3,
   UserCheck,
-  HelpCircle,
   Delete,
 } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
-import { COLORS, FONTS, TYPOGRAPHY, RADII, GLOW, scoreColor } from "../../src/ui/theme";
+import { COLORS, FONTS, TYPOGRAPHY, RADII, scoreColor } from "../../src/ui/theme";
 import { useContestStore, generateId, defaultCourse } from "../../src/stores/contest-store";
 import type { Contest, ContestGroup } from "../../src/stores/contest-store";
 import { ConfettiOverlay } from "../../src/ui/animations/ConfettiOverlay";
@@ -346,7 +345,7 @@ export default function ScanReviewScreen() {
               width: "100%",
               alignItems: "center",
               marginBottom: 12,
-              ...GLOW.primary,
+              opacity: reason ? 0.55 : 1,
             }}
           >
             <Text
@@ -404,118 +403,26 @@ export default function ScanReviewScreen() {
         >
           SNAPSCORE
         </Text>
-        <Pressable
-          style={{
-            width: 32,
-            height: 32,
-            borderRadius: RADII.full,
-            backgroundColor: COLORS.surfaceHigh,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <HelpCircle size={16} color={COLORS.textDim} />
-        </Pressable>
       </View>
 
       <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-        {/* ========== PHOTO PREVIEW ========== */}
-        <View
-          style={{
-            marginHorizontal: 20,
-            marginBottom: 16,
-            borderRadius: RADII.xl,
-            overflow: "hidden",
-            backgroundColor: COLORS.surfaceMid,
-            height: 160,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {photoUri ? (
-            <Image
-              source={{ uri: photoUri }}
-              style={{ width: "100%", height: "100%" }}
-              resizeMode="cover"
-            />
-          ) : (
-            <View style={{ alignItems: "center", justifyContent: "center", flex: 1 }}>
-              <Camera size={32} color={COLORS.textDim} />
-              <Text style={{ fontFamily: FONTS.medium, fontSize: 12, color: COLORS.textDim, marginTop: 8 }}>
-                Scorecard preview
-              </Text>
-            </View>
-          )}
-          {/* Pinch to zoom chip */}
-          <View
-            style={{
-              position: "absolute",
-              bottom: 10,
-              alignSelf: "center",
-              backgroundColor: COLORS.bg + "cc",
-              borderRadius: RADII.full,
-              paddingHorizontal: 12,
-              paddingVertical: 4,
-            }}
-          >
-            <Text
-              style={{
-                fontFamily: FONTS.bold,
-                fontSize: 9,
-                color: COLORS.textDim,
-                letterSpacing: 1,
-                textTransform: "uppercase",
-              }}
-            >
-              PINCH TO ZOOM
-            </Text>
-          </View>
-        </View>
+        {photoUri ? (
+          <Image
+            accessibilityLabel="Scorecard photo"
+            source={{ uri: photoUri }}
+            style={{ marginHorizontal: 20, marginBottom: 16, height: 160, borderRadius: RADII.lg, backgroundColor: COLORS.surfaceMid }}
+            resizeMode="contain"
+          />
+        ) : null}
 
         {/* ========== DIGITIZED SCORES HEADER ========== */}
         <View style={{ paddingHorizontal: 20, marginBottom: 12 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <View>
-              <Text
-                style={{
-                  ...TYPOGRAPHY.headline,
-                  color: COLORS.text,
-                  marginBottom: 2,
-                }}
-              >
-                Digitized Scores
-              </Text>
-              <Text
-                style={{
-                  ...TYPOGRAPHY.labelSm,
-                  color: COLORS.textDim,
-                }}
-              >
-                VERIFICATION MODE
-              </Text>
-            </View>
-            {/* Flagged count badge */}
-            {lowConfCount > 0 && (
-              <View
-                style={{
-                  backgroundColor: COLORS.warn + "22",
-                  borderRadius: RADII.md,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                }}
-              >
-                <Text
-                  style={{
-                    fontFamily: FONTS.bold,
-                    fontSize: 12,
-                    color: COLORS.warn,
-                  }}
-                >
-                  ⚠ {lowConfCount} FLAGGED
-                </Text>
-              </View>
-            )}
-          </View>
+          <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, color: COLORS.text }}>Review scorecard</Text>
+          {lowConfCount > 0 && (
+            <Text style={{ color: COLORS.warn, fontFamily: FONTS.semibold, fontSize: 15, marginTop: 5 }}>
+              {lowConfCount} {lowConfCount === 1 ? "item" : "items"} to review
+            </Text>
+          )}
         </View>
 
         {/* ========== GROUP SELECTOR ========== */}
@@ -748,6 +655,7 @@ export default function ScanReviewScreen() {
         {/* Confirm & Calculate — primary CTA */}
         <Pressable
           testID="scan-commit"
+          accessibilityRole="button"
           onPress={handleCommit}
           disabled={!!reason}
           accessibilityState={{ disabled: !!reason }}
@@ -760,7 +668,7 @@ export default function ScanReviewScreen() {
             justifyContent: "center",
             gap: 8,
             marginBottom: 10,
-            ...GLOW.primary,
+            opacity: reason ? 0.55 : 1,
           }}
         >
           {lowConfCount > 0 && <AlertTriangle size={16} color={COLORS.onPrimary} />}
