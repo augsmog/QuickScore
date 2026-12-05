@@ -27,6 +27,7 @@ echo "device-layout: building Android release (self-contained, debug-signed) APK
 
 export SENTRY_DISABLE_AUTO_UPLOAD=true
 export EXPO_PUBLIC_SIMULATOR_NO_MLKIT=1
+export EXPO_PUBLIC_TD_ENABLED=true  # AUG-1601: the wizard journeys switch multi-day on, which is off by default
 export EXPO_PUBLIC_OFFLINE_MODE=true
 export EXPO_PUBLIC_DEMO_MODE=false
 export EXPO_PUBLIC_FEATURE_CROSS_DEVICE_SHARING="${DEVICE_LAYOUT_JOIN_FLAG:+true}"  # join hidden unless flag on
