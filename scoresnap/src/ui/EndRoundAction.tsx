@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FullScreenSheet, SheetSurface } from './SafeScreen';
 import { mayEndRoundEarly } from '../services/round-lifecycle';
 import { useAuthStore } from '../stores/auth-store';
@@ -49,32 +49,52 @@ export function EndRoundAction({ contest, onEnded }: { contest: Contest; onEnded
   return <>
     <Pressable testID="end-round" accessibilityRole="button" accessibilityLabel="End round" style={styles.trigger}
       onPress={() => { setError(''); setOpen(true); }}><Text style={styles.link}>End round</Text></Pressable>
-    {open && <FullScreenSheet transparent animationType="fade" visible onRequestClose={() => { if (!pending.current) setOpen(false); }}>
-      <View style={styles.scrim}>
-        <SheetSurface accessibilityViewIsModal style={styles.sheet}>
-          <Text accessibilityRole="header" style={styles.title}>End this round?</Text>
-          <Text style={styles.body}>Scoring will close for everyone. {hasScores ? 'Recorded scores stay on the card and unplayed holes stay blank.' : 'No scores have been recorded.'}</Text>
-          {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          <View style={styles.buttons}>
-            <Pressable testID="end-round-cancel" accessibilityRole="button" disabled={busy} onPress={() => setOpen(false)} style={styles.cancel}><Text style={styles.cancelLabel}>Keep playing</Text></Pressable>
-            <Pressable testID="end-round-confirm" accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy, busy }} onPress={confirm} style={styles.confirm}><Text style={styles.confirmLabel}>{busy ? 'Ending…' : 'End round'}</Text></Pressable>
-          </View>
-        </SheetSurface>
-      </View>
-    </FullScreenSheet>}
+    {open && (
+      <FullScreenSheet transparent animationType="fade" visible onRequestClose={() => { if (!pending.current) setOpen(false); }}>
+        <View style={styles.scrim}>
+          <SheetSurface testID="end-round-sheet" accessibilityViewIsModal style={styles.sheet}>
+            <ScrollView bounces={false} style={styles.scroll} contentContainerStyle={styles.content}>
+              <Text accessibilityRole="header" style={styles.title}>End this round?</Text>
+              <Text style={styles.body}>
+                {hasScores ? 'No one can edit scores after this. Unplayed holes stay blank.' : 'No scores have been recorded. Ending now closes the card for everyone.'}
+              </Text>
+              {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
+              <View style={styles.buttons}>
+                <Pressable testID="end-round-cancel" accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }}
+                  onPress={() => setOpen(false)} style={({ pressed }) => [styles.keep, pressed && styles.keepPressed]}>
+                  <Text style={styles.keepLabel}>Keep playing</Text>
+                </Pressable>
+                <Pressable testID="end-round-confirm" accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy, busy }}
+                  onPress={confirm} style={({ pressed }) => [styles.end, pressed && styles.endPressed]}>
+                  <Text style={styles.endLabel}>{busy ? 'Ending…' : 'End round'}</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+          </SheetSurface>
+        </View>
+      </FullScreenSheet>
+    )}
   </>;
 }
+
 const styles = StyleSheet.create({
   trigger: { minHeight: 44, minWidth: 66, paddingHorizontal: 6, justifyContent: 'center', alignItems: 'center', alignSelf: 'flex-end' },
   link: { color: COLORS.primary, fontFamily: FONTS.semibold, fontSize: 15, textDecorationLine: 'underline' },
-  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(14,48,36,0.62)' },
-  sheet: { padding: 22, backgroundColor: COLORS.bg, borderTopWidth: 3, borderTopColor: COLORS.primary, borderTopLeftRadius: 12, borderTopRightRadius: 12, width: '100%', maxWidth: 540, alignSelf: 'center' },
-  title: { fontFamily: FONTS.headline, fontSize: 28, letterSpacing: -0.8, color: COLORS.text },
-  body: { fontFamily: FONTS.regular, fontSize: 16, lineHeight: 23, color: COLORS.textDim, marginTop: 9 },
-  error: { color: COLORS.error, marginTop: 10, fontFamily: FONTS.semibold },
-  buttons: { flexDirection: 'row', gap: 10, marginTop: 18, paddingTop: 15, borderTopWidth: 1, borderTopColor: COLORS.outline },
-  cancel: { minHeight: 48, flex: 1, alignItems: 'center', justifyContent: 'center', borderColor: '#96A28D', borderWidth: 1, borderRadius: 7 },
-  confirm: { minHeight: 48, flex: 1.4, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primary, borderRadius: 7 },
-  cancelLabel: { color: COLORS.primary, fontFamily: FONTS.semibold },
-  confirmLabel: { color: COLORS.onPrimary, fontFamily: FONTS.semibold },
+  scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(25,29,25,0.38)' },
+  sheet: {
+    alignSelf: 'stretch', width: '100%', maxHeight: '100%', backgroundColor: COLORS.bg,
+    borderTopWidth: 0, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden',
+  },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  content: { alignSelf: 'center', width: '100%', maxWidth: 520, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 12 },
+  title: { fontFamily: FONTS.headline, fontSize: 29, lineHeight: 36, letterSpacing: -0.6, color: COLORS.text },
+  body: { fontFamily: FONTS.regular, fontSize: 17, lineHeight: 24, color: COLORS.textDim, marginTop: 8 },
+  error: { fontFamily: FONTS.semibold, fontSize: 16, lineHeight: 22, color: COLORS.error, marginTop: 12 },
+  buttons: { marginTop: 22, gap: 4 },
+  keep: { minHeight: 50, paddingHorizontal: 16, paddingVertical: 12, justifyContent: 'center', alignItems: 'center', borderRadius: 8, backgroundColor: COLORS.pine },
+  keepPressed: { backgroundColor: COLORS.primary },
+  keepLabel: { fontFamily: FONTS.semibold, fontSize: 17, color: COLORS.onPrimary, textAlign: 'center' },
+  end: { minHeight: 48, paddingHorizontal: 16, paddingVertical: 10, justifyContent: 'center', alignItems: 'center', borderRadius: 8 },
+  endPressed: { backgroundColor: COLORS.surfaceMid },
+  endLabel: { fontFamily: FONTS.semibold, fontSize: 17, color: COLORS.error, textAlign: 'center' },
 });

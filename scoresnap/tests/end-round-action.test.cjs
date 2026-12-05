@@ -9,7 +9,7 @@ function setup({ contest = {}, role = 'host', guestBound = false } = {}) {
   const onEnded = jest.fn();
   const picker = state => select => select(state);
   const load = loadTs({
-    'react-native': { Pressable: 'Pressable', Text: 'Text', View: 'View', StyleSheet: { create: value => value } },
+    'react-native': { Pressable: 'Pressable', Text: 'Text', View: 'View', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     './SafeScreen': { FullScreenSheet: 'Modal', SheetSurface: 'Surface' },
     '../stores/auth-store': { useAuthStore: picker({user: {id: 'owner'}, isAnonymous: false}) },
     '../stores/online-store': { useOnlineStore: picker({events: {round: {membership: {role, status: 'approved'}}}}) },
@@ -49,7 +49,7 @@ test('a refused close stays open, and concurrent confirmation sends only one ret
   const {tree, button, endRoundEarly, onEnded} = setup();
   endRoundEarly.mockRejectedValueOnce(new Error('Sync the scores first.'));
   act(() => button('end-round').props.onPress());
-  expect(JSON.stringify(tree.toJSON())).toContain('unplayed holes stay blank');
+  expect(JSON.stringify(tree.toJSON())).toContain('Unplayed holes stay blank');
   await act(async () => button('end-round-confirm').props.onPress());
   expect(tree.root.findByProps({accessibilityRole:'alert'}).props.children).toBe('Sync the scores first.');
   expect(onEnded).not.toHaveBeenCalled();
@@ -59,6 +59,8 @@ test('a refused close stays open, and concurrent confirmation sends only one ret
     const submit = button('end-round-confirm').props.onPress;
     const first = submit();
     const second = submit();
+    tree.root.findByType('Modal').props.onRequestClose();
+    expect(button('end-round-confirm')).toBeDefined();
     finish();
     await Promise.all([first,second]);
   });
