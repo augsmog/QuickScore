@@ -9,7 +9,7 @@ import { outboxStorage } from '../db/outbox-storage';
 import { CROSS_DEVICE_SHARING_ENABLED } from '../config/features';
 import { REAL_AUTH_CONFIGURED } from '../config/auth';
 import { anonymousSignInOptions } from './captcha';
-import { scoreOutbox, type ScoreDraft, type Receipt } from './score-outbox';
+import { scoreOutbox, type ScoreDraft, type Receipt, type QueuedScore } from './score-outbox';
 import { onlineClient } from './online-client';
 import { useOnlineStore } from '../stores/online-store';
 
@@ -174,6 +174,29 @@ async function runWriter<T>(work: () => Promise<T>): Promise<T> {
 }
 export async function queueOnlineScore(draft: ScoreDraft, expectedVersion: number, localEdit?: string, localCell?: string) {
   return writer(async () => (await box()).enqueue(draft, expectedVersion, localEdit, localCell));
+}
+
+/** Persist the entire scan once under the reviewing actor before the UI acknowledges it. */
+export async function queueReviewedScores(actor: string, scores: QueuedScore[], apply: () => void) {
+  const epoch = generation;
+  await writer(async () => {
+    const outbox = await box(actor);
+    if (epoch !== generation || persistGate.suppressed) throw Error('Account changed.');
+    if (scores.length) await outbox.enqueueReviewed(scores);
+    if (epoch !== generation || persistGate.suppressed) throw Error('Account changed.');
+    apply();
+  });
+  if (!scores.length) return;
+  const contestId = scores[0].draft.contest_id;
+  void replayOnlineScores(actor).then(async () => {
+    if (epoch !== generation || persistGate.suppressed) return;
+    const event = useOnlineStore.getState().events[contestId];
+    if (!event) return;
+    if (event.membership.role === 'host') await client.rejoinHost(contestId);
+    else await client.rejoin(contestId);
+  }).catch(() => {
+    if (epoch === generation) useOnlineStore.setState({ error: 'Open Online sync to check the reviewed scores and retry if needed.' });
+  });
 }
 export async function replayOnlineScores(expectedActor?: string) {
   if (!onlineEnabled) return;

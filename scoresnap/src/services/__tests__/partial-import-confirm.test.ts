@@ -65,6 +65,25 @@ describe("confirmPartialImportToStore", () => {
     expect(store.calls).toHaveLength(1);
   });
 
+  it("concurrent confirmations wait for the same durable save, and switching accounts clears the pending review", async () => {
+    const session = draftSession();
+    let finish!: () => void;
+    let writes = 0;
+    const store = { applyReviewedPartialImport() {
+      writes++;
+      return new Promise<void>(resolve => { finish = resolve; });
+    } };
+    const first = confirmPartialImportToStore(session, "acct-1", ctx(), store);
+    const second = confirmPartialImportToStore(session, "acct-1", ctx(), store);
+    expect(writes).toBe(1);
+    expect(session.getState().status).toBe("draft");
+    session.setAccount("acct-2");
+    finish();
+    expect(await first).toMatchObject({ ok: false });
+    expect(await second).toMatchObject({ ok: false });
+    expect(session.getState()).toEqual({ status: "empty" });
+  });
+
   it("a store rejection keeps the draft, reports the reason and asks for a fresh review", () => {
     const session = draftSession();
     const store = recordingStore("Reviewed import conflicts with an existing score");

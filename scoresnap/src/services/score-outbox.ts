@@ -2,6 +2,7 @@ import type { WriteArgs } from './tournament-sync-plan';
 export type ScoreDraft = Omit<WriteArgs, 'op_id' | 'request_hash' | 'expected_version'>;
 export interface Receipt { status: 'accepted' | 'conflict'; version: number; strokes: number | null; revision: number }
 export interface Entry { localCell?: string; localEdit?: string; id: string; draft: ScoreDraft; expected: number; request?: WriteArgs; state: 'queued' | 'conflict' | 'denied'; receipt?: Receipt }
+export type QueuedScore = Pick<Entry, 'draft' | 'expected' | 'localEdit' | 'localCell'>;
 interface Envelope { settlement?: { removed: Entry[]; retained?: Entry }; format: 1; actor: string; entries: Entry[]; versions: Record<string, number> }
 export interface EnvelopeStorage { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void> }
 const cell = (d: ScoreDraft) => JSON.stringify([d.contest_id, d.round_id, d.player_id, d.hole]);
@@ -31,15 +32,26 @@ export function scoreOutbox(storage: EnvelopeStorage, actor: string, uuid: () =>
     await save(box);
   }
   const save = (box: Envelope) => storage.setItem(key, JSON.stringify(box));
-  return {
-    inspect: () => run(read),
-    enqueue: (draft: ScoreDraft, expected: number, localEdit?: string, localCell?: string) => run(async () => {
+  const append = (scores: QueuedScore[], reviewed = false) => run(async () => {
+    const box = await read();
+    const ids = scores.map(({ draft, expected, localEdit, localCell }) => {
       if (!draft.contest_id || !draft.round_id || !draft.player_id || !Number.isInteger(expected) || expected < 0 || !Number.isInteger(draft.hole) || draft.hole < 1 || draft.hole > 18 || !(draft.action === 'clear' && draft.strokes === null || draft.action === 'set' && Number.isInteger(draft.strokes) && draft.strokes! >= 1 && draft.strokes! <= 15)) throw Error('Invalid score draft');
-      const box = await read();
+      const target = cell(draft);
+      if (reviewed && ((box.versions[target] ?? 0) > expected || box.entries.some(e => cell(e.draft) === target)))
+        throw Error('Shared scan: A reviewed score changed. Refresh the shared scorecard and review it again.');
       const id = uuid();
       box.entries.push({ id, localEdit, localCell, draft: { ...draft }, expected, state: 'queued' });
-      await save(box); return id;
-    }),
+      return id;
+    });
+    await save(box);
+    return ids;
+  });
+  return {
+    inspect: () => run(read),
+    enqueue: async (draft: ScoreDraft, expected: number, localEdit?: string, localCell?: string) =>
+      (await append([{ draft, expected, localEdit, localCell }]))[0],
+    // A reviewed scan is one local commit. A stale or invalid cell rejects the entire batch.
+    enqueueReviewed: (scores: QueuedScore[]) => append(scores, true),
     replay: () => run(async () => {
       const box = await read();
       const blocked = new Set<string>();

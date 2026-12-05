@@ -20,6 +20,14 @@ function tracksOnlineEdits(contestId: string): boolean {
   return !!useOnlineStore.getState().events[contestId] || (REAL_AUTH_CONFIGURED && require('../config/features').CROSS_DEVICE_SHARING_ENABLED);
 }
 
+function usesOnlineScoreLedger(contest: Contest): boolean {
+  return !!(contest.onlineSharingAttempted || contest.remoteRestored || useOnlineStore.getState().events[contest.id]?.snapshot.protocol === 1);
+}
+
+function validateSharedScanScore(strokes: number) {
+  if (strokes > 15) throw Error('Shared scan: Enter a score from 1 to 15 for each played hole.');
+}
+
 function lifecycle(): typeof import('../services/round-lifecycle') {
   return require('../services/round-lifecycle');
 }
@@ -133,7 +141,7 @@ interface ContestState {
     roundId: string | null,
     groupId: string,
     patch: readonly PartialImportCell[]
-  ) => void;
+  ) => void | Promise<void>;
 
   completeContest: (id: string) => void;
   endRoundEarly: (id: string) => Promise<void>;
@@ -396,6 +404,7 @@ export const useContestStore = create<ContestState>()(
           ids.add(p.playerId);
           return { playerId: p.playerId, scores: completeScores(p.scores, (round?.course ?? contest.course).holes.length, p.source) };
         });
+        if (usesOnlineScoreLedger(contest)) validated.forEach(p => p.scores.forEach(validateSharedScanScore));
         const groups = (round?.groups ?? contest.groups).map(g => g.id !== groupId ? g : ({ ...g, players: g.players.map(p => {
           const imported = validated.find(v => v.playerId === p.id);
           return imported ? { ...p, scores: imported.scores } : p;
@@ -412,8 +421,11 @@ export const useContestStore = create<ContestState>()(
 
       applyReviewedPartialImport: (contestId, roundId, groupId, patch) => {
         assertNoEndInProgress(contestId);
-        const contest = get().contests.find(c => c.id === contestId);
-        if (!contest) throw new Error("Contest not found");
+        const saved = get().contests.find(c => c.id === contestId);
+        if (!saved) throw new Error("Contest not found");
+        const event = useOnlineStore.getState().events[contestId];
+        const shared = usesOnlineScoreLedger(saved);
+        const contest: Contest = event ? require('../services/scorecard-overlay').overlayScorecard(saved, event.snapshot) : saved;
         let round: RoundInfo | undefined;
         if (contest.isTournament) {
           round = contest.rounds?.find(r => r.id === roundId);
@@ -429,6 +441,7 @@ export const useContestStore = create<ContestState>()(
         if (![9, 18].includes(course.holes.length) || course.holes.some(h => !Number.isInteger(h.num) || h.num < 1 || h.num > 18) ||
             new Set(course.holes.map(h => h.num)).size !== course.holes.length) throw new Error("Course hole mapping requires manual entry");
 
+        const localRound = round?.id ?? contest.id;
         const seen = new Set<string>();
         const cells = patch.map(cell => {
           if (!cell || typeof cell.playerId !== "string" || !cell.playerId || !Number.isInteger(cell.hole) ||
@@ -443,27 +456,51 @@ export const useContestStore = create<ContestState>()(
           seen.add(key);
           const player = playerMatches[0];
           const existing = player.scores[holeIndex];
+          if (shared) validateSharedScanScore(cell.strokes);
           if (existing !== undefined && existing !== null && existing !== 0 && existing !== cell.strokes) {
             throw new Error("Reviewed import conflicts with an existing score");
           }
           validateScoreWrite(contest, groupId, cell.playerId, holeIndex + 1, cell.strokes);
-          return { playerId: cell.playerId, holeIndex, strokes: cell.strokes };
+          return { playerId: cell.playerId, holeIndex, strokes: cell.strokes, changed: existing !== cell.strokes,
+            localCell: JSON.stringify([localRound, cell.playerId, holeIndex + 1]) };
         });
-        if (!cells.some(cell => group.players.find(p => p.id === cell.playerId)?.scores[cell.holeIndex] !== cell.strokes)) return;
-
-        const updatedGroups = groups.map(g => g.id !== groupId ? g : ({
-          ...g,
-          players: g.players.map(p => {
-            const changes = cells.filter(cell => cell.playerId === p.id && p.scores[cell.holeIndex] !== cell.strokes);
-            if (!changes.length) return p;
-            const scores = [...p.scores];
-            for (const cell of changes) scores[cell.holeIndex] = cell.strokes;
-            return { ...p, scores };
-          }),
-        }));
-        set(state => ({ contests: state.contests.map(c => c.id !== contestId ? c : round
-          ? { ...c, rounds: c.rounds!.map(r => r.id === round!.id ? { ...r, groups: updatedGroups } : r) }
-          : { ...c, groups: updatedGroups }) }));
+        const changes = cells.filter(cell => cell.changed);
+        if (!changes.length) return;
+        const originalGroup = (round ? saved.rounds?.find(r => r.id === round.id)?.groups : saved.groups)?.find(g => g.id === groupId);
+        const commit = (edits?: Contest['onlineEdits']) => set(state => ({ contests: state.contests.map(c => {
+          if (c.id !== contestId || c.status !== 'active' || c.onlineResumeGeneration !== contest.onlineResumeGeneration) return c;
+          const target = round ? c.rounds?.find(r => r.id === round.id) : undefined;
+          if (round && !target) return c;
+          const onlineEdits = { ...c.onlineEdits };
+          const updatedGroups = (target?.groups ?? c.groups).map(g => g.id !== groupId ? g : ({
+            ...g, players: g.players.map(p => {
+              const original = originalGroup?.players.find(before => before.id === p.id);
+              const updates = changes.filter(cell => cell.playerId === p.id &&
+                p.scores[cell.holeIndex] === original?.scores[cell.holeIndex] &&
+                c.onlineEdits?.[cell.localCell]?.token === saved.onlineEdits?.[cell.localCell]?.token);
+              if (!updates.length) return p;
+              const scores = [...p.scores];
+              for (const cell of updates) {
+                scores[cell.holeIndex] = cell.strokes;
+                if (edits?.[cell.localCell]) onlineEdits[cell.localCell] = edits[cell.localCell];
+              }
+              return { ...p, scores };
+            }),
+          }));
+          return { ...c, ...(edits ? { onlineEdits } : {}), ...(target
+            ? { rounds: c.rounds!.map(r => r.id === target.id ? { ...r, groups: updatedGroups } : r) }
+            : { groups: updatedGroups }) };
+        }) }));
+        if (!shared) { commit(); return; }
+        const actor = useAuthStore.getState().session?.user.id;
+        if (!actor) throw Error('Shared scan: Sign in again and refresh the shared scorecard.');
+        const online: typeof import('../services/cross-device') = require('../services/cross-device');
+        const { reviewedScoreWrites }: typeof import('../services/reviewed-score-sync') = require('../services/reviewed-score-sync');
+        const plan = reviewedScoreWrites(contest, localRound, changes, event,
+          online.onlineEnabled, require('expo-crypto').randomUUID);
+        return online.queueReviewedScores(actor, plan.scores, () => {
+          if (useAuthStore.getState().session?.user.id === actor) commit(plan.edits);
+        });
       },
 
       endRoundEarly: id => changeRoundLifecycle(id, 'end', get, set),

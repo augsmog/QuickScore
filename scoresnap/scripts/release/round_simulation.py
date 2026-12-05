@@ -31,7 +31,7 @@ SUITES = [
     ("existing-end-sheet", ["node", "e2e/clubhouse-end-sheet.mjs"], None),
     ("shared-round", ["bash", "e2e/web-links/run.sh"], [
         "shared-offline-conflict", "shared-device-rejoin", "shared-spectator-revocation",
-        "shared-authorized-correction"]),
+        "shared-authorized-correction", "shared-paper-score-sync"]),
 ]
 DATABASE_SUITES = ("web-player-links", "web-score-rules", "web-review-findings", "web-purge-cut",
                    "end-casual-round", "resume-casual-round")

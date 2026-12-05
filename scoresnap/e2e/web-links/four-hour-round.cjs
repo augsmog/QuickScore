@@ -19,8 +19,8 @@ module.exports = async function fourHourRound({ browser, view, asHost, asAdmin, 
   const output = path.join(out, 'cases.json');
   let writes = 0;
 
-  function record(id, minute, observation) {
-    cases.push({ id, status: 'pass', minute, observation });
+  function record(id, minute, observation, details) {
+    cases.push({ id, status: 'pass', minute, observation, details });
     step(id, true, observation);
     writeReport();
   }
@@ -188,6 +188,8 @@ module.exports = async function fourHourRound({ browser, view, asHost, asAdmin, 
     assert.equal(card.Augie[17],null);
     assert.deepEqual(errors,[]);
     record('shared-authorized-correction',240,'The authenticated scorer corrected 6 to 5. The ledger retained the owner and scorer on versions 1 and 2. All 72 cells matched, including five unplayed holes.');
+    const paper = await require('./shared-paper-score.cjs')({ asAdmin, asHost, scorer:actor, owner });
+    record('shared-paper-score-sync',240,'A separate shared paper review filled a versioned blank, preserved a competing scorer’s 6, and recovered a lost success response without a second ledger entry.',paper);
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
