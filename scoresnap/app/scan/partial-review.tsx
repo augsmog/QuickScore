@@ -187,7 +187,8 @@ export default function ScanPartialReviewScreen() {
   }
 
   function setCorrection(rowIndex: number, hole: number, text: string) {
-    if (!/^\d*$/.test(text)) return;
+    // A malformed paste must invalidate any earlier confirmation without guessing a score.
+    const correction = /^\d*$/.test(text) ? text : "";
     setConfirmedCells(prev => {
       const next = new Set(prev);
       next.delete(cellKey(rowIndex, hole));
@@ -195,7 +196,7 @@ export default function ScanPartialReviewScreen() {
       return next;
     });
     setCorrections((prev) => {
-      const next = { ...prev, [cellKey(rowIndex, hole)]: text };
+      const next = { ...prev, [cellKey(rowIndex, hole)]: correction };
       persistDraft({ corrections: next });
       return next;
     });
@@ -443,8 +444,7 @@ export default function ScanPartialReviewScreen() {
                 const rawConfidence = hIdx >= 0 ? row.confidence[hIdx] : 0;
                 const key = cellKey(rowIndex, hole);
                 const needsReview = raw === null || rawConfidence < MIN_PARTIAL_IMPORT_CONFIDENCE;
-                const resolved = !needsReview || confirmedCells.has(key) ||
-                  (() => { const n = Number((corrections[key] ?? "").trim()); return Number.isSafeInteger(n) && n > 0; })();
+                const resolved = key in corrections ? grossScore(corrections[key]) !== null : !needsReview || confirmedCells.has(key);
                 return (
                   <View key={hole} style={{ width: 96, gap: 4 }}>
                     <Text style={{ color: COLORS.textDim, fontSize: 11 }}>{hole}</Text>

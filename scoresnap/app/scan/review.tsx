@@ -169,7 +169,6 @@ export default function ScanReviewScreen() {
     if (!selectedCell || !Number.isInteger(digit) || digit < 1 || digit > 9) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     updateScore(selectedCell.player, selectedCell.hole, String(digit));
-    // Auto-advance to next flagged cell or deselect
     setSelectedCell(null);
   };
 
@@ -668,6 +667,7 @@ export default function ScanReviewScreen() {
                       return (
                         <Pressable
                           key={hi}
+                          accessibilityRole="button"
                           accessibilityLabel={`${player.name}, hole ${player.requiredHoles?.[hi] ?? hi + 1}, ${score === null ? "blank, needs review" : score}`}
                           onPress={() => {
                             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);

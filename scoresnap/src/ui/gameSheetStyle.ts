@@ -1,5 +1,5 @@
 import type { ViewStyle } from "react-native";
-import { COLORS } from "./theme";
+import { COLORS, RADII } from "./theme";
 
 // Shared by every game mode's info sheet.
 export const GAME_SHEET_STYLE = {
@@ -8,8 +8,8 @@ export const GAME_SHEET_STYLE = {
   borderLeftWidth: 1,
   borderRightWidth: 1,
   borderColor: COLORS.sheetBorder,
-  borderTopLeftRadius: 12,
-  borderTopRightRadius: 12,
+  borderTopLeftRadius: RADII.xl,
+  borderTopRightRadius: RADII.xl,
   shadowColor: COLORS.text,
   shadowOffset: { width: 0, height: -4 },
   shadowOpacity: 0.12,
