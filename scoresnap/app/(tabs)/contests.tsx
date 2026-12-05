@@ -1,259 +1,79 @@
-import { SafeScreen } from "../../src/ui/SafeScreen";
-import { View, Text, ScrollView } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Trophy, Plus } from "lucide-react-native";
-import { COLORS, FONTS, TYPOGRAPHY, RADII, GLOW } from "../../src/ui/theme";
-import { useContestStore } from "../../src/stores/contest-store";
-import { AnimatedPressable } from "../../src/ui/AnimatedPressable";
+import { ChevronRight, Plus, Trophy } from "lucide-react-native";
 import { ALL_GAMES } from "../../src/engine/types";
+import { useContestStore, type Contest } from "../../src/stores/contest-store";
+import { SafeScreen } from "../../src/ui/SafeScreen";
+import { AnimatedPressable } from "../../src/ui/AnimatedPressable";
+import { COLORS, FONTS, RADII, TYPOGRAPHY } from "../../src/ui/theme";
+
+function RoundRow({ contest, featured, onPress }: { contest: Contest; featured?: boolean; onPress: () => void }) {
+  const count = contest.groups.reduce((sum, group) => sum + group.players.length, 0);
+  const games = contest.games.map(id => ALL_GAMES.find(game => game.id === id)?.name ?? id).join(" · ");
+  const color = featured ? COLORS.bg : COLORS.text;
+  const secondary = featured ? "#D4DECA" : COLORS.textDim;
+  return (
+    <AnimatedPressable accessibilityLabel={`Open round, ${contest.name}`} onPress={onPress} style={[styles.row, featured && styles.featured]}>
+      <View style={styles.details}>
+        <Text style={[styles.name, { color }]}>{contest.name}</Text>
+        <Text style={[styles.meta, { color: secondary }]}>{contest.course.name} · {count} players</Text>
+        {contest.status === "active" && (
+          <Text style={[styles.meta, { color: secondary }]}>{games}{games ? " · " : ""}${contest.betUnit}/unit</Text>
+        )}
+        {contest.hasTeams && contest.teamAName && contest.teamBName && (
+          <Text style={[styles.meta, { color: secondary }]}>{contest.teamAName} vs {contest.teamBName}</Text>
+        )}
+      </View>
+      <ChevronRight size={19} color={color} />
+    </AnimatedPressable>
+  );
+}
 
 export default function ContestsScreen() {
   const router = useRouter();
-  const contests = useContestStore((s) => s.contests);
-
-  const sorted = [...contests].sort(
-    (a, b) =>
-      new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-  );
-
-  const activeContests = sorted.filter((c) => c.status === "active");
-  const completedContests = sorted.filter((c) => c.status === "completed");
-  const featured = activeContests[0];
+  const contests = useContestStore(state => state.contests);
+  const sorted = [...contests].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const active = sorted.filter(round => round.status === "active");
+  const finished = sorted.filter(round => round.status === "completed");
 
   return (
-    <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg }} edges={["top"]}>
-      {/* Header */}
-      <View style={{ paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <Text style={{ fontFamily: FONTS.headline, fontSize: 28, color: COLORS.text, letterSpacing: -0.5 }}>
-          CONTESTS
-        </Text>
-        <AnimatedPressable
-          onPress={() => router.push("/contest/new")}
-          style={{
-            backgroundColor: COLORS.primary + "1A",
-            borderRadius: RADII.lg,
-            paddingHorizontal: 14,
-            paddingVertical: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-          }}
-        >
-          <Plus size={14} color={COLORS.primary} />
-          <Text style={{ fontFamily: FONTS.bold, fontSize: 13, color: COLORS.primary }}>
-            New Contest
-          </Text>
+    <SafeScreen edges={["top"]} style={styles.page}>
+      <View style={styles.header}>
+        <Text accessibilityRole="header" style={styles.title}>Contests</Text>
+        <AnimatedPressable accessibilityLabel="New Contest" onPress={() => router.push("/contest/new")} style={styles.create}>
+          <Plus color={COLORS.primary} size={16} />
+          <Text style={styles.action}>New Contest</Text>
         </AnimatedPressable>
       </View>
-
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 20 }} showsVerticalScrollIndicator={false}>
-        {contests.length === 0 ? (
-          <View style={{ alignItems: "center", paddingVertical: 64 }}>
-            <Trophy size={48} color={COLORS.textDim} />
-            <Text style={{ fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.textDim, marginTop: 16 }}>
-              No contests yet
-            </Text>
-            <Text style={{ fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textDim, textAlign: "center", paddingHorizontal: 32, marginTop: 8 }}>
-              Tap "New Contest" to create your first scoring contest.
-            </Text>
+      <ScrollView contentContainerStyle={styles.list}>
+        {active.length > 0 && <Text style={styles.section}>Active rounds</Text>}
+        {active.map((round, index) => <RoundRow key={round.id} contest={round} featured={index === 0} onPress={() => router.push(`/contest/${round.id}`)} />)}
+        {finished.length > 0 && <Text style={styles.section}>Finished rounds</Text>}
+        {finished.map(round => <RoundRow key={round.id} contest={round} onPress={() => router.push(`/contest/${round.id}`)} />)}
+        {sorted.length === 0 && (
+          <View style={styles.empty}>
+            <Trophy size={32} color={COLORS.primary} />
+            <Text style={styles.name}>No contests yet</Text>
+            <Text style={styles.meta}>Start a new contest to keep your group’s score here.</Text>
           </View>
-        ) : (
-          <>
-            {/* Featured Active Contest */}
-            {featured && (
-              <AnimatedPressable
-                onPress={() => router.push(`/contest/${featured.id}`)}
-                style={{
-                  backgroundColor: COLORS.surfaceHigh,
-                  borderRadius: RADII.xl,
-                  padding: 20,
-                  marginBottom: 16,
-                  ...GLOW.primary,
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                  <View style={{ backgroundColor: COLORS.primary + "22", borderRadius: RADII.md, paddingHorizontal: 8, paddingVertical: 3 }}>
-                    <Text style={{ fontFamily: FONTS.bold, fontSize: 10, color: COLORS.primary, textTransform: "uppercase", letterSpacing: 0.8 }}>
-                      LIVE
-                    </Text>
-                  </View>
-                </View>
-                <Text style={{ fontFamily: FONTS.headline, fontSize: 22, color: COLORS.text, marginBottom: 4 }}>
-                  {featured.name}
-                </Text>
-                <Text style={{ fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textDim, marginBottom: 16 }}>
-                  {featured.course.name}
-                </Text>
-                <AnimatedPressable
-                  onPress={() => router.push(`/contest/${featured.id}`)}
-                  style={{
-                    backgroundColor: COLORS.primary,
-                    borderRadius: RADII.md,
-                    paddingVertical: 12,
-                    alignItems: "center",
-                  }}
-                >
-                  <Text style={{ fontFamily: FONTS.bold, fontSize: 14, color: COLORS.onPrimary }}>
-                    VIEW LEADERBOARD
-                  </Text>
-                </AnimatedPressable>
-              </AnimatedPressable>
-            )}
-
-            {/* Active Contests (excluding featured) */}
-            {activeContests.length > 1 && (
-              <>
-                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginBottom: 10, marginTop: 4 }}>
-                  ACTIVE CONTESTS
-                </Text>
-                {activeContests.slice(1).map((contest) => {
-                  const playerCount = contest.groups.reduce(
-                    (s, g) => s + g.players.length,
-                    0
-                  );
-                  const holesPlayed = Math.max(
-                    ...contest.groups.flatMap((g) =>
-                      g.players.map((p) => p.scores.filter((s) => s > 0).length)
-                    ),
-                    0
-                  );
-                  return (
-                    <AnimatedPressable
-                      key={contest.id}
-                      onPress={() => router.push(`/contest/${contest.id}`)}
-                      style={{
-                        backgroundColor: COLORS.surfaceMid,
-                        borderRadius: RADII.lg,
-                        padding: 16,
-                        marginBottom: 10,
-                      }}
-                    >
-                      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 }}>
-                        <View style={{ flex: 1, marginRight: 12 }}>
-                          <Text style={{ fontFamily: FONTS.bold, fontSize: 16, color: COLORS.text }}>
-                            {contest.name}
-                          </Text>
-                          <Text style={{ fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textDim, marginTop: 2 }}>
-                            {contest.course.name}
-                          </Text>
-                        </View>
-                        {contest.betUnit > 0 && (
-                          <View style={{ backgroundColor: COLORS.primaryContainer + "22", borderRadius: RADII.md, paddingHorizontal: 8, paddingVertical: 4 }}>
-                            <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: COLORS.primaryContainer }}>
-                              ${contest.betUnit}
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-
-                      {/* Game chips */}
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
-                        {contest.games.map((gameId) => {
-                          const game = ALL_GAMES.find((g) => g.id === gameId);
-                          return (
-                            <View
-                              key={gameId}
-                              style={{
-                                backgroundColor: COLORS.secondaryContainer,
-                                borderRadius: RADII.md,
-                                paddingHorizontal: 8,
-                                paddingVertical: 3,
-                              }}
-                            >
-                              <Text style={{ fontFamily: FONTS.medium, fontSize: 11, color: COLORS.text }}>
-                                {game?.name}
-                              </Text>
-                            </View>
-                          );
-                        })}
-                      </View>
-
-                      {/* Stats row */}
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-                        <Text style={{ fontFamily: FONTS.medium, fontSize: 12, color: COLORS.textDim }}>
-                          {playerCount} players
-                        </Text>
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                          <View style={{ height: 4, width: 40, borderRadius: 2, backgroundColor: COLORS.surfaceHighest }}>
-                            <View style={{ height: 4, width: 40 * (holesPlayed / 18), borderRadius: 2, backgroundColor: COLORS.primary }} />
-                          </View>
-                          <Text style={{ fontFamily: FONTS.medium, fontSize: 11, color: COLORS.textDim }}>
-                            {holesPlayed}/18
-                          </Text>
-                        </View>
-                      </View>
-
-                      {/* Teams */}
-                      {contest.hasTeams && contest.teamAName && contest.teamBName && (
-                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
-                          <View style={{ backgroundColor: COLORS.primary + "22", borderRadius: RADII.md, paddingHorizontal: 8, paddingVertical: 3 }}>
-                            <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: COLORS.primary }}>
-                              {contest.teamAName}
-                            </Text>
-                          </View>
-                          <Text style={{ fontFamily: FONTS.medium, fontSize: 11, color: COLORS.textDim }}>
-                            vs
-                          </Text>
-                          <View style={{ backgroundColor: COLORS.secondary + "22", borderRadius: RADII.md, paddingHorizontal: 8, paddingVertical: 3 }}>
-                            <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: COLORS.secondary }}>
-                              {contest.teamBName}
-                            </Text>
-                          </View>
-                        </View>
-                      )}
-                    </AnimatedPressable>
-                  );
-                })}
-              </>
-            )}
-
-            {/* Completed Contests */}
-            {completedContests.length > 0 && (
-              <>
-                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginBottom: 10, marginTop: 16 }}>
-                  COMPLETED
-                </Text>
-                {completedContests.map((contest) => {
-                  const playerCount = contest.groups.reduce(
-                    (s, g) => s + g.players.length,
-                    0
-                  );
-                  return (
-                    <AnimatedPressable
-                      key={contest.id}
-                      onPress={() => router.push(`/contest/${contest.id}`)}
-                      style={{
-                        backgroundColor: COLORS.surfaceLow,
-                        borderRadius: RADII.md,
-                        padding: 14,
-                        marginBottom: 8,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                      }}
-                    >
-                      <View style={{ flex: 1, marginRight: 12 }}>
-                        <Text style={{ fontFamily: FONTS.semibold, fontSize: 14, color: COLORS.text }}>
-                          {contest.name}
-                        </Text>
-                        <Text style={{ fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textDim, marginTop: 2 }}>
-                          {contest.course.name} {"\u00B7"} {playerCount} players
-                        </Text>
-                      </View>
-                      <View style={{ backgroundColor: COLORS.surfaceHighest, borderRadius: RADII.md, paddingHorizontal: 8, paddingVertical: 4 }}>
-                        <Text style={{ fontFamily: FONTS.bold, fontSize: 10, color: COLORS.textDim, textTransform: "uppercase", letterSpacing: 0.5 }}>
-                          FINAL
-                        </Text>
-                      </View>
-                    </AnimatedPressable>
-                  );
-                })}
-              </>
-            )}
-          </>
         )}
-        <View style={{ height: 16 }} />
       </ScrollView>
     </SafeScreen>
   );
 }
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: COLORS.bg },
+  header: { paddingHorizontal: 20, paddingVertical: 12, flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12, borderBottomWidth: 1, borderColor: COLORS.outline },
+  title: { ...TYPOGRAPHY.display, color: COLORS.pine },
+  create: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, borderWidth: 1, borderColor: COLORS.sheetBorder, borderRadius: RADII.sm },
+  action: { fontFamily: FONTS.semibold, color: COLORS.primary, fontSize: 15 },
+  list: { paddingHorizontal: 20, paddingBottom: 28 },
+  section: { ...TYPOGRAPHY.label, color: COLORS.textDim, marginTop: 24, marginBottom: 8 },
+  row: { flexDirection: "row", gap: 12, alignItems: "center", paddingVertical: 14, borderBottomWidth: 1, borderColor: COLORS.outline },
+  featured: { padding: 16, borderRadius: RADII.md, borderBottomWidth: 0, backgroundColor: COLORS.pine },
+  details: { flex: 1, gap: 3 },
+  name: { fontFamily: FONTS.headline, fontSize: 22, color: COLORS.text },
+  meta: { fontFamily: FONTS.regular, fontSize: 15, color: COLORS.textDim },
+  empty: { alignItems: "flex-start", paddingVertical: 36, gap: 10 },
+});

@@ -166,7 +166,7 @@ export default function ScanReviewScreen() {
   };
 
   const handleNumpadPress = (digit: number) => {
-    if (!selectedCell) return;
+    if (!selectedCell || !Number.isInteger(digit) || digit < 1 || digit > 9) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     updateScore(selectedCell.player, selectedCell.hole, String(digit));
     // Auto-advance to next flagged cell or deselect
@@ -650,9 +650,9 @@ export default function ScanReviewScreen() {
                 </View>
 
                 {excludedGroups[pi] && (
-                  <Text accessibilityLabel={`${player.name}: Not imported — belongs to ${excludedGroups[pi]!.name}`}
+                  <Text accessibilityLabel={`${player.name}: Skipped · belongs to ${excludedGroups[pi]!.name}`}
                     style={{ color: COLORS.textDim, paddingHorizontal: 12, marginBottom: 8 }}>
-                    {`Not imported — belongs to ${excludedGroups[pi]!.name}`}
+                    {`Skipped · belongs to ${excludedGroups[pi]!.name}`}
                   </Text>
                 )}
                 {/* Score cells grid */}
@@ -682,12 +682,12 @@ export default function ScanReviewScreen() {
                             alignItems: "center",
                             justifyContent: "center",
                             backgroundColor: isFlagged
-                              ? COLORS.error + "33"
+                              ? COLORS.warnContainer
                               : isSelected
                               ? COLORS.primary + "33"
-                              : COLORS.surfaceHighest,
-                            borderWidth: isSelected ? 2 : 0,
-                            borderColor: isSelected ? COLORS.primary : "transparent",
+                              : COLORS.surface,
+                            borderWidth: isSelected ? 2 : 1,
+                            borderColor: isSelected ? COLORS.primary : isFlagged ? COLORS.warn : COLORS.outline,
                           }}
                         >
                           <Text
@@ -733,134 +733,6 @@ export default function ScanReviewScreen() {
         )}
 
 
-
-      {/* ========== NUMBER PAD (bottom) ========== */}
-      {selectedCell !== null && (
-        <View
-          style={{
-            marginHorizontal: 20,
-            backgroundColor: COLORS.surfaceMid,
-            borderRadius: RADII.xl,
-            padding: 16,
-            ...GLOW.primary,
-          }}
-        >
-          <Text
-            style={{
-              fontFamily: FONTS.medium,
-              fontSize: 12,
-              color: COLORS.textDim,
-              textAlign: "center",
-              marginBottom: 10,
-            }}
-          >
-            {scannedPlayers[selectedCell.player]?.name} — Hole {scannedPlayers[selectedCell.player]?.requiredHoles?.[selectedCell.hole] ?? selectedCell.hole + 1}
-          </Text>
-          <View style={{ gap: 8 }}>
-            {/* Row 1: 1 2 3 */}
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {[1, 2, 3].map((d) => (
-                <Pressable
-                  key={d}
-                  onPress={() => handleNumpadPress(d)}
-                  style={{
-                    flex: 1,
-                    height: 48,
-                    borderRadius: RADII.md,
-                    backgroundColor: COLORS.surfaceHighest,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text style={{ fontFamily: FONTS.score, fontVariant: ['tabular-nums'], fontSize: 20, color: COLORS.text }}>{d}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {/* Row 2: 4 5 6 */}
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {[4, 5, 6].map((d) => (
-                <Pressable
-                  key={d}
-                  onPress={() => handleNumpadPress(d)}
-                  style={{
-                    flex: 1,
-                    height: 48,
-                    borderRadius: RADII.md,
-                    backgroundColor: COLORS.surfaceHighest,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text style={{ fontFamily: FONTS.score, fontVariant: ['tabular-nums'], fontSize: 20, color: COLORS.text }}>{d}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {/* Row 3: 7 8 9 */}
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              {[7, 8, 9].map((d) => (
-                <Pressable
-                  key={d}
-                  onPress={() => handleNumpadPress(d)}
-                  style={{
-                    flex: 1,
-                    height: 48,
-                    borderRadius: RADII.md,
-                    backgroundColor: COLORS.surfaceHighest,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text style={{ fontFamily: FONTS.score, fontVariant: ['tabular-nums'], fontSize: 20, color: COLORS.text }}>{d}</Text>
-                </Pressable>
-              ))}
-            </View>
-            {/* Row 4: (empty) 0 (delete) */}
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Pressable
-                onPress={() => setSelectedCell(null)}
-                style={{
-                  flex: 1,
-                  height: 48,
-                  borderRadius: RADII.md,
-                  backgroundColor: COLORS.surfaceHigh,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Text style={{ fontFamily: FONTS.medium, fontSize: 12, color: COLORS.textDim }}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled
-                accessibilityState={{ disabled: true }}
-                style={{
-                  flex: 1,
-                  height: 48,
-                  borderRadius: RADII.md,
-                  backgroundColor: COLORS.surfaceHighest,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Text style={{ fontFamily: FONTS.score, fontVariant: ['tabular-nums'], fontSize: 20, color: COLORS.text }}>0</Text>
-              </Pressable>
-              <Pressable
-                onPress={handleNumpadDelete}
-                accessibilityLabel="Delete score, leave blank"
-                style={{
-                  flex: 1,
-                  height: 48,
-                  borderRadius: RADII.md,
-                  backgroundColor: COLORS.error + "22",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Delete size={20} color={COLORS.error} />
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      )}
 
       {/* ========== BOTTOM ACTIONS ========== */}
       <View
@@ -934,6 +806,44 @@ export default function ScanReviewScreen() {
       </ScrollView>
 
       {/* ========== PLAYER MATCH MODAL ========== */}
+      {selectedCell !== null && (
+        <FullScreenSheet visible transparent animationType="slide" onRequestClose={() => setSelectedCell(null)}>
+          <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: COLORS.sheetScrim }}>
+            <Pressable accessibilityLabel="Cancel score correction" onPress={() => setSelectedCell(null)} style={{ flex: 1 }} />
+            <SheetSurface accessibilityViewIsModal style={{ padding: 18, backgroundColor: COLORS.surface }}>
+              <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, color: COLORS.text, marginBottom: 12 }}>
+                {scannedPlayers[selectedCell.player]?.name} · Hole {scannedPlayers[selectedCell.player]?.requiredHoles?.[selectedCell.hole] ?? selectedCell.hole + 1}
+              </Text>
+              {[[1, 2, 3], [4, 5, 6], [7, 8, 9]].map(row => (
+                <View key={row[0]} style={{ flexDirection: "row", borderTopWidth: 1, borderColor: COLORS.outline }}>
+                  {row.map(digit => (
+                    <Pressable accessibilityRole="button" key={digit} onPress={() => handleNumpadPress(digit)}
+                      style={({ pressed }) => ({ flex: 1, minHeight: 46, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? COLORS.surfaceHighest : COLORS.surface })}>
+                      <Text style={{ fontFamily: FONTS.score, fontSize: 22, color: COLORS.text }}>{digit}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ))}
+              <View style={{ flexDirection: "row", borderTopWidth: 1, borderColor: COLORS.outline }}>
+                <Pressable accessibilityRole="button" onPress={() => setSelectedCell(null)}
+                  style={{ flex: 1, minHeight: 46, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ fontFamily: FONTS.semibold, color: COLORS.primary }}>Cancel</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" disabled accessibilityState={{ disabled: true }} accessibilityLabel="Zero, unavailable"
+                  style={{ flex: 1, minHeight: 46, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ fontFamily: FONTS.score, fontSize: 20, color: COLORS.textDim, opacity: 0.55 }}>0</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={handleNumpadDelete} accessibilityLabel="Delete score, leave blank"
+                  style={{ flex: 1, minHeight: 46, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 5 }}>
+                  <Delete size={17} color={COLORS.primary} />
+                  <Text style={{ fontFamily: FONTS.semibold, color: COLORS.primary }}>Delete</Text>
+                </Pressable>
+              </View>
+            </SheetSurface>
+          </View>
+        </FullScreenSheet>
+      )}
+
       <FullScreenSheet
         visible={showPlayerMatchModal !== null}
         animationType="slide"

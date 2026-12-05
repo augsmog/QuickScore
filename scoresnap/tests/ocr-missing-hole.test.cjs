@@ -234,7 +234,7 @@ for (const partial of [false,true]) test(`real two-group smoke imports and keeps
   url.searchParams.set('scanData',JSON.stringify(pasted));
  }
  render();expect(confirm().props.disabled).toBeFalsy();
- expect(nodes.some(n=>n.props?.accessibilityLabel==='Lee: Not imported — belongs to Group 2')).toBe(true);
+ expect(nodes.some(n=>n.props?.accessibilityLabel==='Lee: Skipped · belongs to Group 2')).toBe(true);
  // Rematch Sam to Augie: duplicate must block but remain recoverable.
  nodes.filter(n=>n.type==='Pressable'&&text(n)==='Rematch')[1].props.onPress();render();
  target('Augie').props.onPress();render();expect(confirm().props.disabled).toBeTruthy();
@@ -251,7 +251,7 @@ for (const partial of [false,true]) test(`real two-group smoke imports and keeps
  // Reopen the same null-ID card, then use the real Group 2 selector.
  states=[];render();button('Group 2').props.onPress();render();
  expect(confirm().props.disabled).toBeFalsy();
- expect(nodes.some(n=>n.props?.accessibilityLabel==='Augie: Not imported — belongs to Group 1')).toBe(true);
+ expect(nodes.some(n=>n.props?.accessibilityLabel==='Augie: Skipped · belongs to Group 1')).toBe(true);
  confirm().props.onPress();render();nodes.find(n=>n.type==='Confetti').props.onDone();
  expect(replace).toHaveBeenCalledTimes(2);
  expect(replace).toHaveBeenLastCalledWith('/contest/smoke');

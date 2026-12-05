@@ -187,6 +187,7 @@ export default function ScanPartialReviewScreen() {
   }
 
   function setCorrection(rowIndex: number, hole: number, text: string) {
+    if (!/^\d*$/.test(text)) return;
     setConfirmedCells(prev => {
       const next = new Set(prev);
       next.delete(cellKey(rowIndex, hole));
@@ -458,7 +459,7 @@ export default function ScanPartialReviewScreen() {
                           keyboardType="number-pad"
                           value={corrections[key] ?? (raw === null ? "" : String(raw))}
                           onChangeText={(text) => setCorrection(rowIndex, hole, text)}
-                          style={{ borderWidth: 1, borderColor: COLORS.textDim, borderRadius: RADII.sm, padding: 8, color: COLORS.text }}
+                          style={{ minHeight: 44, borderBottomWidth: 1, borderColor: COLORS.textDim, backgroundColor: COLORS.inputBg, padding: 8, color: COLORS.text, fontFamily: FONTS.score, fontSize: 18 }}
                         />
                         {needsReview && raw !== null && (
                           <Pressable

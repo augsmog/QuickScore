@@ -14,7 +14,7 @@ import Animated, {
   Easing,
 } from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
-import { COLORS } from "../src/ui/theme";
+import { COLORS, FONTS } from "../src/ui/theme";
 import { useOnboardingStore } from "../src/stores/onboarding-store";
 import { SettlementScene } from "../src/ui/animations/SettlementScene";
 import { ManualScoreScene } from "../src/ui/animations/ManualScoreScene";
@@ -52,7 +52,7 @@ const slides: SlideData[] = [
     title: "Keep Your Rounds",
     subtitle:
       "Leaderboards, round results and shareable scorecards in one place.",
-    accent: COLORS.blue,
+    accent: COLORS.pine,
   },
 ];
 
@@ -150,7 +150,7 @@ export default function OnboardingScreen() {
         ]}
       >
         <Pressable onPress={handleFinish} style={{ padding: 8 }}>
-          <Text style={{ color: COLORS.textDim, fontSize: 15 }}>Skip</Text>
+          <Text style={{ color: COLORS.textDim, fontSize: 15, fontFamily: FONTS.medium }}>Skip</Text>
         </Pressable>
       </Animated.View>
 
@@ -249,19 +249,16 @@ export default function OnboardingScreen() {
         </View>
 
         {/* CTA Button */}
-        <Pressable onPress={handleNext} style={{ width: "100%" }}>
+        <Pressable accessibilityRole="button" onPress={handleNext} style={{ width: "100%" }}>
           <Animated.View
             style={[
               {
                 width: "100%",
-                borderRadius: 16,
-                paddingVertical: 16,
+                borderRadius: 6,
+                paddingVertical: 14,
+                minHeight: 48,
                 alignItems: "center",
                 justifyContent: "center",
-                shadowColor: COLORS.accent,
-                shadowOffset: { width: 0, height: 4 },
-                shadowOpacity: 0.3,
-                shadowRadius: 12,
               },
               ctaStyle,
             ]}
@@ -270,7 +267,7 @@ export default function OnboardingScreen() {
             <View style={{ position: "relative", minWidth: 120, alignItems: "center", justifyContent: "center" }}>
               <Animated.Text
                 style={[
-                  { color: COLORS.onPrimary, fontWeight: "700", fontSize: 17, textAlign: "center" },
+                  { color: COLORS.onPrimary, fontFamily: FONTS.bold, fontSize: 17, textAlign: "center" },
                   nextTextStyle,
                 ]}
               >

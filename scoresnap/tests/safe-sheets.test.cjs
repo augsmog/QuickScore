@@ -32,7 +32,7 @@ test('page padding adds current insets only on requested edges; modal forwards c
   const insets = {top:59,right:0,bottom:34,left:0};
   const frame = {x:0,y:0,width:393,height:852};
   const deps = {
-    './theme': {COLORS:{bg:'#fff'}},
+    './theme': {COLORS:{bg:'#fff',surface:'#fff',sheetBorder:'#ccc'}, RADII:{xl:12}},
     react: {createElement:(type,props,...children)=>({type,props,children})},
     'react-native':{Modal:'Modal',View:'View',StyleSheet:{flatten:s=>Array.isArray(s)?Object.assign({},...s):s}},
     'react-native-safe-area-context':{SafeAreaProvider:'Provider',useSafeAreaInsets:()=>insets,useSafeAreaFrame:()=>frame},
@@ -46,10 +46,10 @@ test('page padding adds current insets only on requested edges; modal forwards c
   expect(modal.children[0].props.initialMetrics).toEqual({insets,frame});
   expect(modal.children[0].children[0].props.edges).toEqual([]);
   const surface = exports.SheetSurface({style:{paddingBottom:40,maxHeight:'75%'}});
-  expect(surface.props.style[1].maxHeight).toBe(639);
+  expect(deps['react-native'].StyleSheet.flatten(surface.props.style).maxHeight).toBe(639);
   expect(exports.SafeScreen(surface.props).props.style[1].paddingBottom).toBe(74);
-  expect(exports.SheetSurface({style:{maxHeight:900}}).props.style[1].maxHeight).toBe(793);
-  expect(exports.SheetSurface({centered:true,style:{maxHeight:900}}).props.style[1].maxHeight).toBe(734);
+  expect(deps['react-native'].StyleSheet.flatten(exports.SheetSurface({style:{maxHeight:900}}).props.style).maxHeight).toBe(793);
+  expect(deps['react-native'].StyleSheet.flatten(exports.SheetSurface({centered:true,style:{maxHeight:900}}).props.style).maxHeight).toBe(734);
   Object.assign(insets,{top:0,bottom:21,left:59});
   expect(exports.SafeScreen({style:{padding:0}}).props.style[1]).toEqual({paddingTop:0,paddingBottom:21,paddingLeft:59,paddingRight:0});
 });

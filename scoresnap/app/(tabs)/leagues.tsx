@@ -12,7 +12,7 @@ import { AnimatedPressable } from '../../src/ui/AnimatedPressable';
 import { tabBarHeight } from '../../src/ui/tab-bar-metrics';
 
 function Action({ title, onPress, disabled = false }: { title: string; onPress: () => void; disabled?: boolean }) {
-  return <AnimatedPressable disabled={disabled} onPress={onPress} style={{ backgroundColor: disabled ? COLORS.surface : COLORS.primary, borderRadius: RADII.md, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', opacity: disabled ? 0.55 : 1 }}>
+  return <AnimatedPressable disabled={disabled} onPress={onPress} style={{ minHeight: 44, justifyContent: 'center', backgroundColor: disabled ? COLORS.surface : COLORS.primary, borderRadius: RADII.md, paddingHorizontal: 14, paddingVertical: 10, alignItems: 'center', opacity: disabled ? 0.55 : 1 }}>
     <Text style={{ fontFamily: FONTS.bold, fontSize: 12, color: disabled ? COLORS.textDim : COLORS.onPrimary }}>{title}</Text>
   </AnimatedPressable>;
 }
@@ -133,7 +133,7 @@ function EnabledLeaguesScreen() {
       <Action title="SIGN IN" onPress={() => router.push('/auth/sign-in')} />
     </View> : <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: 20, paddingBottom: tabBarHeight(insets.bottom) + 16, gap: 12 }}>
       {isAnonymous ? <Text style={{ ...TYPOGRAPHY.body, color: COLORS.textDim }}>Your host manages the recurring roster. Each event still requires its own host approval.</Text> : <View style={{ flexDirection: 'row', gap: 8 }}>
-        <TextInput value={leagueName} onChangeText={setLeagueName} maxLength={80} placeholder="League name" placeholderTextColor={COLORS.textDim} style={{ flex: 1, color: COLORS.text, backgroundColor: COLORS.surface, borderRadius: RADII.md, paddingHorizontal: 12, fontFamily: FONTS.regular }} />
+        <TextInput value={leagueName} onChangeText={setLeagueName} maxLength={80} accessibilityLabel="League name" placeholder="League name" placeholderTextColor={COLORS.textDim} style={{ flex: 1, minHeight: 44, borderBottomWidth: 1, borderColor: COLORS.outline, color: COLORS.text, backgroundColor: COLORS.surface, borderRadius: RADII.sm, paddingHorizontal: 12, fontFamily: FONTS.regular }} />
         <Action title="CREATE" disabled={busy || !leagueName.trim()} onPress={() => void run(async () => {
           const actor = remoteUserId, generation = authGeneration.current;
           await leagueService.create(leagueName);

@@ -16,7 +16,7 @@ interface Props extends PressableProps {
 export function AnimatedPressable({
   children,
   style,
-  scaleValue = 0.97,
+  scaleValue = 0.985,
   onPressIn,
   onPressOut,
   ...rest
@@ -29,6 +29,7 @@ export function AnimatedPressable({
 
   return (
     <AnimatedPressableBase
+      accessibilityRole="button"
       onPressIn={(e) => {
         scale.value = withSpring(scaleValue, { damping: 15, stiffness: 300 });
         onPressIn?.(e);

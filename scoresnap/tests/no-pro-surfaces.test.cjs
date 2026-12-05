@@ -105,7 +105,7 @@ function mountPaywall({ proEnabledNow = false, target = 'td', ownerTier = 'free'
     '../src/services/paywall-plans': plans, '../src/services/entitlements': { proEnabled: () => proEnabledNow, tdEnabled: () => tdOn },
     '../src/stores/scan-store': { useScanStore: f => f({ tier: ownerTier }) },
     '../src/config/support': load('src/config/support.ts'), '../src/config/posthog': { posthog: null },
-    '../src/ui/paywall-tokens': load('src/ui/paywall-tokens.ts'), '../src/ui/paywall-icons': { PaywallIcon: 'Icon', PaywallRadio: 'Radio' },
+    '../src/ui/paywall-tokens': load('src/ui/paywall-tokens.ts', { './theme': load('src/ui/theme.ts') }), '../src/ui/paywall-icons': { PaywallIcon: 'Icon', PaywallRadio: 'Radio' },
     '../src/ui/paywall-copy': copy,
   }).default;
   cursor = 0;
