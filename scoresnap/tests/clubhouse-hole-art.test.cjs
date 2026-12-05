@@ -1,9 +1,9 @@
 const loadTs = require('./helpers/load-ts.cjs');
 const course = pars => ({holes: pars.map((par, i) => ({num: i + 1, par, hcp: i + 1}))});
 const assets = Object.fromEntries([3,4,5].map(par => [`../../assets/clubhouse/club-hole-${par}.webp`, `par-${par}`]));
-const {ClubhouseHoleArt, currentClubhouseHole, viewClubhouseHole} = loadTs({
+const {ClubhouseHoleArt, ClubhouseHoleHeader, currentClubhouseHole, viewClubhouseHole} = loadTs({
   ...assets,
-  'react-native': { Image: 'Image', StyleSheet: {create: value => value} },
+  'react-native': { Image:'Image', View:'View', Text:'Text', useWindowDimensions:()=>({height:844}), StyleSheet:{create:value=>value} },
 })('src/ui/ClubhouseHoleHeader.tsx');
 
 test('Home and round tabs retain the exact viewed hole when consecutive pars match', () => {
@@ -30,4 +30,20 @@ test('the three par values select distinct decorative assets and unknown holes r
     source: `par-${par}`, accessible: false, importantForAccessibility: 'no-hide-descendants',
   });
   for (const par of [undefined,null,0,2,6,NaN]) expect(ClubhouseHoleArt({par})).toBeNull();
+});
+
+test('a back-nine review displays the printed hole number at its corresponding score-array position', () => {
+  const React = require('react'), {act,create} = require('react-test-renderer');
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  const quiet = jest.spyOn(console,'error').mockImplementation((...args) => {
+    if (!String(args[0]).startsWith('react-test-renderer is deprecated')) throw Error(args.join(' '));
+  });
+  const contest = {id:'back-nine', course:{name:'Back nine',holes:[{num:10,par:4,hcp:1},{num:11,par:3,hcp:4}]}};
+  viewClubhouseHole(contest,2);
+  let root;
+  try {
+    act(() => { root = create(React.createElement(ClubhouseHoleHeader,{contest})); });
+    expect(root.root.findByProps({accessibilityLabel:'Hole 11'}).children.join('')).toBe('11');
+    expect(root.root.findByProps({testID:'clubhouse-hole-art-par-3'})).toBeDefined();
+  } finally { if(root) act(() => root.unmount()); quiet.mockRestore(); }
 });

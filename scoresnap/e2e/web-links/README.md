@@ -39,6 +39,14 @@ What it does:
    A separate ordinary-round journey follows existing scorer and spectator sessions through a
    host's early end and resume, including a scorer who went offline before the end.
 
+The production release rehearsal also sets `RELEASE_ROUND_SIM=1` and an absolute `OUT_DIR`.
+It plays a four-person, 18-hole round across 240 simulated minutes, compares all 72 cells at
+each checkpoint, and checks the actors and versions on a disputed score. A disconnected scorer
+returns after a competing host entry. Later the browser restores its saved identity after its
+one-hour guest token expires. A spectator loses access while the original player link and a
+separate watch-code session still work. The release directory retains `web-links.log` and
+`cases.json`. Only the browsers and local auth issuer use the simulated clock.
+
 What is real and what is not:
 
 | Real | Stand-in |

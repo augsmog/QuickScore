@@ -1,0 +1,44 @@
+name: Production round simulation
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['production-candidate-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-round-simulation-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scoresnap/package-lock.json
+      - run: npm ci
+        working-directory: scoresnap
+      - name: Verify fail-closed distribution guard
+        working-directory: scoresnap
+        run: node --test scripts/release/distribute.test.cjs
+      - uses: ./.github/actions/playwright-chromium
+      - name: Simulate solo and shared rounds using production settings
+        working-directory: scoresnap
+        run: python3 scripts/release/round_simulation.py --out "$RUNNER_TEMP/round-simulation"
+      - name: Retain exact-revision results, logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-round-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/round-simulation
+          if-no-files-found: error
+          retention-days: 30

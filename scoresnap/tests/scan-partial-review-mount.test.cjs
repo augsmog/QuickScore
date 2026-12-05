@@ -234,7 +234,7 @@ test('a rejected write retains edits and cannot immediately repeat the same writ
   } finally { act(() => tree.unmount()); }
 });
 
-for (const change of ['account', 'round', 'completed', 'conflict']) {
+for (const change of ['account', 'round', 'completed', 'resumed', 'conflict']) {
   test(`a stale event cannot write after ${change} changes`, () => {
     const group = group4();
     const contest = { id: 'c1', course: COURSE, status: 'active', groups: [group], isTournament: false };
@@ -246,6 +246,7 @@ for (const change of ['account', 'round', 'completed', 'conflict']) {
       if (change === 'account') live.auth = { session: { user: { id: 'other' } }, isAnonymous: false };
       if (change === 'round') live.contest = { ...contest, isTournament: true, currentRound: 2, rounds: [{ id:'r2', number:2, groups:[group], course:COURSE }] };
       if (change === 'completed') live.contest = { ...contest, status:'completed' };
+      if (change === 'resumed') live.contest = { ...contest, resumedAt:'2026-12-05T14:35:00Z' };
       if (change === 'conflict') live.contest = { ...contest, groups:[{...group, players:group.players.map((p,i)=>i===0?{...p,scores:[7,...p.scores.slice(1)]}:p)}] };
       press(tree, 'partial-confirm');
       expect(calls).toHaveLength(0);
@@ -349,7 +350,7 @@ for (const partial of [false, true]) {
       fireEvent.press(screen.getByTestId('parse-scorecard-button'));
       expect(calls).toHaveLength(1);
       expect(calls[0].pathname).toBe(partial?'/scan/partial-review':'/scan/review');
-      expect(calls[0].params.sourceContext).toBe(partial?JSON.stringify(['anonymous','c1',null]):undefined);
+      expect(calls[0].params.sourceContext).toBe(JSON.stringify(['anonymous','c1',null]));
       const rows=JSON.parse(calls[0].params.scanData);
       if (partial) expect(rows.every(r=>!r.alignmentError)).toBe(true);
       else expect(rows).toEqual(ocrReview.applyCourseHoles(parser.parseScoreGrid(parser.textToGrid('Alice,4,5\nBob,4,5\nCara,4,5\nDana,4,5'),undefined,'paste').players,COURSE.holes.map(h=>h.num)));
@@ -373,7 +374,7 @@ for (const partial of [false, true]) {
       expect(calls).toHaveLength(1);
       expect(calls[0].pathname).toBe(partial?'/scan/partial-review':'/scan/review');
       expect(JSON.parse(calls[0].params.scanData)).toEqual(rows);
-      expect(calls[0].params.sourceContext).toBe(partial?JSON.stringify(['anonymous','c1',null]):undefined);
+      expect(calls[0].params.sourceContext).toBe(JSON.stringify(['anonymous','c1',null]));
     } finally {screen.unmount();jest.useRealTimers();}
   });
 }

@@ -40,11 +40,12 @@ export function ClubhouseHoleHeader({ contest, title }: { contest: Contest; titl
   const current = useClubhouseHole(contest);
   const course = liveRoundCourse(contest);
   const hole = course.holes[current - 1];
+  const holeNumber = hole?.num ?? current;
   const compact = useWindowDimensions().height < 700;
   return <View testID={title ? 'clubhouse-board-plate' : 'clubhouse-score-plate'} style={[styles.plate, compact && styles.compact, title && styles.board]}>
     <ClubhouseHoleArt par={hole?.par} style={[styles.art, title ? styles.boardArt : null]} />
     <View style={styles.folio}><View style={styles.line} /><Text style={styles.caption}>{title ? course.name : 'HOLE'}</Text></View>
-    <Text accessibilityRole="header" accessibilityLabel={title ?? `Hole ${current}`} style={[styles.title, !title && styles.number, !title && compact && { fontSize: 53 }]}>{title ?? String(current).padStart(2, '0')}</Text>
+    <Text accessibilityRole="header" accessibilityLabel={title ?? `Hole ${holeNumber}`} style={[styles.title, !title && styles.number, !title && compact && { fontSize: 53 }]}>{title ?? String(holeNumber).padStart(2, '0')}</Text>
     {!title && <View style={styles.facts}>
       <Text style={styles.fact}>Par <Text style={styles.value}>{hole?.par ?? '—'}</Text></Text>
       <Text style={[styles.fact, styles.detail]}>Hcp <Text style={styles.value}>{hole?.hcp ?? '—'}</Text></Text>

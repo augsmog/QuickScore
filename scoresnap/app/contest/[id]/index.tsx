@@ -1,3 +1,5 @@
+import { ScorecardGaps } from "../../../src/ui/ScorecardGaps";
+import { scorecardCompleteness } from "../../../src/services/scorecard-completeness";
 import { showAlert } from "@/services/platform-alert";
 import { ClubhouseHoleHeader, CLUBHOUSE, useClubhouseHole, viewClubhouseHole } from "../../../src/ui/ClubhouseHoleHeader";
 import { EndRoundAction, useRoundActor } from "../../../src/ui/EndRoundAction";
@@ -13,7 +15,7 @@ import { actualInputLedger, ACTUAL_INPUT_GAMES } from "../../../src/engine/actua
 import { PrePlayDeclarations } from "../../../src/ui/PrePlayDeclarations";
 import { scopedAuxiliary, hasUnsettledRoundInputs, liveRoundCourse, liveSkinsStatus, liveNassauLabels } from "../../../src/engine/contest-results";
 import { calcNassauRules } from "../../../src/engine/calculators/nassau";
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -94,12 +96,19 @@ function ContestScorecard({ contest }: { contest: Contest }) {
   // Check if all players on current hole have scores
   const allScoredOnHole = computeAllScoredOnHole(displayPlayers, currentHole);
   const holeData = course.holes[currentHole - 1];
+  const holeNumber = holeData?.num ?? currentHole;
   const par = holeData?.par ?? 0;
   const validPar = Number.isInteger(par) && par > 0;
   const isCompleted = contest.status === "completed";
+  const scroll = useRef<ScrollView>(null);
   // A finalized, shared round can be reopened for one hour to fix a score. Fixes go straight
   // to the server; the local card stays locked and shows what the server holds.
   const ended = contest.completionReason === "ended_early";
+  const endedSummary = useMemo(() => ended ? scorecardCompleteness(contest) : null, [contest, ended]);
+  const reviewHole = (index: number) => {
+    setCurrentHole(index);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  };
   const reopen = useReopen(contest.id, isCompleted && !ended);
   const reopened = reopen.state === "reopened";
   const locked = isCompleted && (ended || !reopened);
@@ -348,7 +357,7 @@ function ContestScorecard({ contest }: { contest: Contest }) {
       <SafeScreen edges={[]} style={{ flex: 1 }}>
         <ReopenBanner reopen={reopen} />
         {/* ── Player Score Steppers ── */}
-        <ScrollView
+        <ScrollView ref={scroll}
           style={{ flex: 1, minHeight: 0 }}
           contentContainerStyle={{ paddingBottom: veryCompact ? 2 : 12 }}
           showsVerticalScrollIndicator={false}
@@ -449,7 +458,7 @@ function ContestScorecard({ contest }: { contest: Contest }) {
             <Text accessibilityRole="header" style={styles.sectionTitle}>{ended ? "Round ended" : locked ? "Final scorecard" : "Player scores"}</Text>
             <Text style={styles.meta}>{locked ? "Scorecard" : `${enteredOnHole} of ${displayPlayers.length} entered`}</Text>
           </View>
-          {ended && !displayPlayers.some(player => player.scores.some(score => score > 0)) && <Text style={styles.meta}>No scores recorded</Text>}
+          {endedSummary && <ScorecardGaps summary={endedSummary} onReview={reviewHole} ended />}
           {displayPlayers.map(player => {
             const score = player.scores[currentHole - 1] || 0;
             const hasScore = score > 0;
@@ -476,13 +485,13 @@ function ContestScorecard({ contest }: { contest: Contest }) {
                 {holesPlayed > 0 && <Text style={styles.meta}>{ended ? `${holesPlayed} ${holesPlayed === 1 ? "hole" : "holes"} · ${total} ${total === 1 ? "stroke" : "strokes"}` : `Thru ${holesPlayed} · ${total} (${relative})`}</Text>}
                 {!ended && <Text style={styles.handicap}>{player.handicap} hcp</Text>}
               </View>
-              {locked ? <View accessible accessibilityLabel={`${player.name}, hole ${currentHole}, ${hasScore ? score + " strokes" : "no score"}`} style={styles.center}>{scoreValue}</View> : <>
+              {locked ? <View accessible accessibilityLabel={`${player.name}, hole ${holeNumber}, ${hasScore ? score + " strokes" : "no score"}`} style={styles.center}>{scoreValue}</View> : <>
                 <Pressable testID={`score-minus-${player.name}`} accessibilityRole="button" accessibilityLabel={`Decrease ${player.name} score`}
                   disabled={disabled || displayScore <= 1} onPress={() => adjustScore(player.id, -1)}
                   style={({ pressed }) => [styles.step, { width: compactViewport ? 44 : SCORE_STEPPER_TARGET, height: compactViewport ? 44 : SCORE_STEPPER_TARGET, opacity: disabled || displayScore <= 1 ? 0.4 : pressed ? 0.7 : 1 }]}>
                   <View style={styles.stepRing}><Minus size={16} color={COLORS.primary} /></View>
                 </Pressable>
-                <Pressable testID={`score-par-${player.name}`} accessibilityRole="button" accessibilityLabel={hasScore ? `${player.name}, hole ${currentHole}, ${score} strokes` : `Set ${player.name} score to par`}
+                <Pressable testID={`score-par-${player.name}`} accessibilityRole="button" accessibilityLabel={hasScore ? `${player.name}, hole ${holeNumber}, ${score} strokes` : `Set ${player.name} score to par`}
                   accessibilityHint={hasScore ? isCompleted ? undefined : "Hold to clear the score." : validPar ? `No score. Record par ${par}.` : "Par unavailable."}
                   accessibilityActions={hasScore && !isCompleted ? [{name:"clear",label:"Clear score"}] : []}
                   onAccessibilityAction={e => { if(e.nativeEvent.actionName === "clear") clearScore(player.id); }}
@@ -509,7 +518,7 @@ function ContestScorecard({ contest }: { contest: Contest }) {
             onPress={handleNextHole} disabled={currentHole >= course.holes.length} style={[styles.navButton, styles.next, { minHeight: compactViewport ? 44 : HOLE_NAV_TARGET, opacity: currentHole >= course.holes.length ? 0.45 : 1 }]}>
             <Text style={styles.nextLabel}>Next hole</Text><ChevronRight size={16} color={COLORS.onPrimary}/>
           </Pressable>
-          <EndRoundAction contest={contest} />
+          <EndRoundAction contest={contest} onReviewHole={() => scroll.current?.scrollTo({y: 0, animated: false})} />
           {formal && <Pressable testID="formal-completion" accessibilityRole="button" style={styles.formal} onPress={finalizeOnDevice}>
             <Text style={styles.prevLabel}>{contest.isTournament || contest.eventKind === "tournament" ? "Tournament completion" : "Finalize round"}</Text>
           </Pressable>}

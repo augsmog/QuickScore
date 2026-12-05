@@ -35,7 +35,7 @@ test('round controls publish the same semantics in their React Native components
 
   const center = scorecard.slice(scorecard.indexOf('testID={`score-par-'), scorecard.indexOf('testID={`score-plus-'));
   expect(center).toContain('accessibilityRole="button"');
-  expect(center).toContain('hasScore ? `${player.name}, hole ${currentHole}, ${score} strokes` : `Set ${player.name} score to par`');
+  expect(center).toContain('hasScore ? `${player.name}, hole ${holeNumber}, ${score} strokes` : `Set ${player.name} score to par`');
   expect(center).toContain('if (!hasScore) setToPar(player.id)');
   expect(center).toContain('onLongPress={() => clearScore(player.id)}');
   expect(center).toContain('label:"Clear score"');

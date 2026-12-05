@@ -1,4 +1,11 @@
 import type { ScannedPlayer } from "./score-parser";
+/** Keep an in-flight scan attached to the scoring session in which it was taken. */
+export function scorecardScanContext(account: string, contestId: string | undefined, roundId: string | null,
+  contest?: { endedAt?: string; resumedAt?: string }) {
+  const episode = contest?.endedAt ?? contest?.resumedAt;
+  return JSON.stringify(episode ? [account, contestId, roundId, episode] : [account, contestId, roundId]);
+}
+
 export const fullHoles = Array.from({ length: 18 }, (_, i) => i + 1);
 export function grossScore(value: unknown): number | null {
   if (typeof value !== "number" && typeof value !== "string") return null;

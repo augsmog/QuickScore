@@ -7,7 +7,7 @@ import { COLORS, FONTS, TYPOGRAPHY, RADII, GLOW } from "../../src/ui/theme";
 import { useContestStore } from "../../src/stores/contest-store";
 import type { ContestGroup } from "../../src/stores/contest-store";
 import { useAuthStore } from "../../src/stores/auth-store";
-import { parseReviewData, autoMatchPlayers, grossScore, fullHoles } from "../../src/services/ocr-review";
+import { parseReviewData, autoMatchPlayers, grossScore, fullHoles, scorecardScanContext } from "../../src/services/ocr-review";
 import type { ScannedPlayer } from "../../src/services/score-parser";
 import { buildPartialImport, MIN_PARTIAL_IMPORT_CONFIDENCE } from "../../src/services/partial-import";
 import type { PartialImportTarget } from "../../src/services/partial-import";
@@ -93,12 +93,13 @@ export default function ScanPartialReviewScreen() {
   );
   const group = groups.find((g) => g.id === groupId) ?? null;
 
-  const draftKey = contestId && groupId ? JSON.stringify([accountId, contestId, roundId, groupId, scanData]) : null;
+  const currentContext = scorecardScanContext(accountId, contestId, roundId, storedContest);
+  const draftKey = contestId && groupId ? JSON.stringify([currentContext, groupId, scanData]) : null;
   const entryContext = useRef({ accountId, contestId, roundId });
   const attemptedPatch = useRef<string | null>(null);
   const contextCurrent = entryContext.current.accountId === accountId &&
     entryContext.current.contestId === contestId && entryContext.current.roundId === roundId &&
-    sourceContext === JSON.stringify([accountId, contestId, roundId]);
+    sourceContext === currentContext;
 
 
   const { initialRows, parseError } = useMemo(() => {
@@ -293,7 +294,8 @@ export default function ScanPartialReviewScreen() {
     const latestContest = useContestStore.getState().contests.find(c => c.id === contestId);
     const latestRound = latestContest?.isTournament ? latestContest.rounds?.find(r => r.number === latestContest.currentRound) : undefined;
     const latestGroup = (latestRound?.groups ?? latestContest?.groups)?.find(g => g.id === group.id);
-    if (latestAccount !== accountId || latestContest?.status !== "active" ||
+    if (sourceContext !== scorecardScanContext(latestAccount, contestId, latestRound?.id ?? null, latestContest) ||
+        latestContest?.status !== "active" ||
         (latestRound?.id ?? null) !== roundId || !latestGroup || !course ||
         latestContest.isTournament && !latestRound) {
       setSaveError(COPY.failure);

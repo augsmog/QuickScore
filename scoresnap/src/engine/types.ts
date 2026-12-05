@@ -357,7 +357,7 @@ export const LEGACY_GAME_VARIATIONS: GameVariation[] = [
   {
     id: "skins_validation",
     label: "Validation Rule",
-    desc: "A win containing carried units is pending until the winner makes gross par or better on the next hole. Failure returns the original units to the pot. A win on 18 is exempt.",
+    desc: "A win containing carried units is pending until the winner makes gross par or better on the next hole. Failure returns the original units to the pot. A win on the final scheduled hole is exempt.",
     configKey: "validationRule",
     configValue: true,
     appliesTo: ["skins_carry"],

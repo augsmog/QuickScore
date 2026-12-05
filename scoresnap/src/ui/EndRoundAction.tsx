@@ -1,4 +1,10 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'expo-router';
+import { scorecardCompleteness } from '../services/scorecard-completeness';
+import { overlayScorecard } from '../services/scorecard-overlay';
+import { onlineEnabled } from '../services/cross-device';
+import { ScorecardGaps } from './ScorecardGaps';
+import { viewClubhouseHole } from './ClubhouseHoleHeader';
 import { showAlert } from '@/services/platform-alert';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FullScreenSheet, SheetSurface } from './SafeScreen';
@@ -17,11 +23,11 @@ export function useRoundActor(id: string) {
   return { actorId, anonymous, membership, guestBound };
 }
 
-type RoundActionProps = { contest: Contest; onRoundChanged?: () => void };
+type RoundActionProps = { contest: Contest; onRoundChanged?: () => void; onReviewHole?: (index: number) => void };
 
-export function EndRoundAction({ contest, onRoundChanged }: RoundActionProps) {
+export function EndRoundAction({ contest, onRoundChanged, onReviewHole }: RoundActionProps) {
   const actor = useRoundActor(contest.id);
-  if (mayEndRoundEarly(contest, actor)) return <EndAction contest={contest} onRoundChanged={onRoundChanged} />;
+  if (mayEndRoundEarly(contest, actor)) return <EndAction contest={contest} onRoundChanged={onRoundChanged} onReviewHole={onReviewHole} />;
   if (mayResumeRound(contest, actor)) return <ResumeAction contest={contest} onRoundChanged={onRoundChanged} />;
   return null;
 }
@@ -51,7 +57,7 @@ function ResumeAction({ contest, onRoundChanged }: RoundActionProps) {
   </Pressable>;
 }
 
-function EndAction({ contest, onRoundChanged }: RoundActionProps) {
+function EndAction({ contest, onRoundChanged, onReviewHole }: RoundActionProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -74,10 +80,20 @@ function EndAction({ contest, onRoundChanged }: RoundActionProps) {
       setBusy(false);
     }
   };
-  const rows = contest.groups.flatMap(group => group.players);
-  const auxiliary = [contest.auxiliaryData, ...Object.values(contest.auxiliaryByScope ?? {})];
-  const hasScores = rows.some(p => p.scores.some(score => score > 0)) || auxiliary.some(aux =>
-    Object.values(aux?.teamCards ?? {}).some(hole => Object.values(hole).some(score => score > 0)));
+  const router = useRouter();
+  const pathname = usePathname();
+  const snapshot = useOnlineStore(s => s.events[contest.id]?.snapshot);
+  const summary = useMemo(() => open
+    ? scorecardCompleteness(onlineEnabled ? overlayScorecard(contest, snapshot) : contest)
+    : undefined, [open, contest, snapshot]);
+  const review = (index: number) => {
+    if (pending.current) return;
+    viewClubhouseHole(contest, index);
+    setOpen(false);
+    onReviewHole?.(index);
+    const root = `/contest/${contest.id}`;
+    if (pathname !== root && pathname !== `${root}/scorecard`) router.replace(`${root}/scorecard`);
+  };
 
   return <>
     <Pressable testID="end-round" accessibilityRole="button" accessibilityLabel="End round" style={styles.trigger}
@@ -89,8 +105,9 @@ function EndAction({ contest, onRoundChanged }: RoundActionProps) {
             <ScrollView bounces={false} contentInsetAdjustmentBehavior="never" style={styles.scroll} contentContainerStyle={styles.content}>
               <Text accessibilityRole="header" style={styles.title}>End this round?</Text>
               <Text style={styles.body}>
-                {hasScores ? 'Scoring closes for everyone. Unplayed holes stay blank. You can resume this round later.' : 'No scores have been recorded. Scoring closes for everyone. You can resume this round later.'}
+                {summary?.state === 'empty' ? 'No scores have been recorded. Scoring closes for everyone. You can resume this round later.' : 'Scoring closes for everyone. You can resume this round later.'}
               </Text>
+              {summary && <ScorecardGaps summary={summary} onReview={review} disabled={busy} />}
               {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
               <View style={styles.buttons}>
                 <Pressable testID="end-round-cancel" accessibilityRole="button" disabled={busy} accessibilityState={{ disabled: busy }}

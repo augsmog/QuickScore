@@ -13,8 +13,11 @@
 #   PSQL="docker exec -i NAME psql -U postgres"   # with PGURL, when this machine has no psql of its own
 set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd); app=$(cd -- "$here/../.." && pwd)
-bin=${PGBIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)}; [ -n "$bin" ] && export PATH="$bin:$PATH"
+bin=${PGBIN:-$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1 || true)}; [ -n "$bin" ] && export PATH="$bin:$PATH"
 external=${PGURL:-}
+if [ "${RELEASE_ROUND_SIM:-}" = 1 ] && { [ -n "${PSQL:-}" ] || { [ -n "$external" ] && ! [[ "$external" =~ ^postgresql://postgres@127\.0\.0\.1:[0-9]+/postgres$ ]]; }; }; then
+  echo "Release round tests require a fresh loopback PostgreSQL database and its local client."; exit 2
+fi
 docker=${WEB_LINKS_DOCKER:-}; [ -n "$external" ] || command -v initdb >/dev/null || docker=1
 [ -z "$external" ] || docker=
 if [ -n "$docker" ]; then command -v docker >/dev/null || { echo "web-links: neither PostgreSQL (initdb; set PGBIN) nor Docker found"; exit 2; }; fi
@@ -33,7 +36,7 @@ elif [ -n "$docker" ]; then
   docker run -d --rm --name "$box" -e POSTGRES_HOST_AUTH_METHOD=trust -p "127.0.0.1:$port:5432" postgres:17 >/dev/null
   for _ in $(seq 60); do docker exec "$box" psql -U postgres -h 127.0.0.1 -Atc 'select 1' >/dev/null 2>&1 && break; sleep 1; done
   docker exec "$box" psql -U postgres -h 127.0.0.1 -Atc 'select 1' >/dev/null || { echo "web-links: the postgres:17 container did not start"; exit 2; }
-  psqlcmd=(docker exec -i "$box" psql -U postgres)
+  if command -v psql >/dev/null; then psqlcmd=(psql "$url"); else psqlcmd=(docker exec -i "$box" psql -U postgres); fi
 else
   [ "$(id -u)" = 0 ] && chown -R postgres "$work" && chmod 755 "$work"
   as_pg initdb -D "$work/db" -U postgres -A trust >/dev/null
@@ -57,7 +60,12 @@ for m in "$work"/sql/migrations/*.sql; do qf "$m" >>"$work/apply.log" 2>&1 || { 
 for p in 20261031230000_restore_game_settings 20261101020000_owner_discovery 20261101190000_owner_invite_snapshot 20261128000000_web_player_links 20261128010000_web_score_rules 20261205000000_end_casual_round 20261205010000_resume_casual_round; do
   qf "$work/sql/proposed/$p.sql" >>"$work/apply.log" 2>&1 || { echo "FAILED $p"; tail -5 "$work/apply.log"; exit 1; }; done
 # A server suite that does not print its PASS line stops the whole run (non-zero exit).
-suite() { local f=$1 pass=$2; if qf "$app/supabase/tests/$f" | grep -q "$pass"; then echo "PASS  server test (supabase/tests/$f)"; else echo "FAIL  server test (supabase/tests/$f)"; exit 1; fi; }
+suite() { local f=$1 pass=$2; if qf "$app/supabase/tests/$f" | grep -q "$pass"; then echo "PASS  server test (supabase/tests/$f)"; else echo "FAIL  server test (supabase/tests/$f)"; return 1; fi; }
+if [ "${RELEASE_ROUND_SIM:-}" = 1 ]; then
+  : "${OUT_DIR:?Set OUT_DIR to the release evidence directory}"
+  mkdir -p "$OUT_DIR"
+  exec > >(tee "$OUT_DIR/web-links.log") 2>&1
+fi
 suite web-player-links.sql "PASS: web player links"
 suite web-score-rules.sql "PASS: web score rules"
 suite web-review-findings.sql "PASS: web review findings"
@@ -73,4 +81,5 @@ if [ -z "$dist" ]; then
 fi
 WEB_LINKS_DB="$url" node "$here/bridge.cjs" >"$work/bridge.log" 2>&1 & bridge=$!
 sleep 1
+if ! kill -0 "$bridge" 2>/dev/null; then cat "$work/bridge.log"; exit 1; fi
 WEB_LINKS_DB="$url" PLAYER_TOKEN="$token" node "$here/journey.cjs" "$dist"

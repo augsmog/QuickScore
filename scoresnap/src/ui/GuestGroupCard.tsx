@@ -56,39 +56,42 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
     if (seen.current) onGone('The organizer ended web access for this round, or the round is finished.');
   }, [event, onGone]);
 
-  // A score entered with no signal stops being "not sent" once the server shows it.
+  // A matching number alone doesn't acknowledge a draft. Another device may
+  // have entered the same score and left a conflict blocking the next edit.
   const cellsNow = event?.snapshot;
   useEffect(() => {
-    if (!cellsNow || !Object.keys(unsent).length) return;
-    const arrived = Object.keys(unsent).filter(key => {
-      const [round, player, hole] = key.split(':');
-      const cell = cellsNow.rounds.find(r => r.id === round)?.players.find(p => p.id === player)?.cells.find(c => c.hole === Number(hole));
-      return (cell?.strokes ?? null) === unsent[key];
-    });
-    if (!arrived.length) return;
-    setUnsent(u => { const next = { ...u }; for (const key of arrived) delete next[key]; return next; });
-    if (arrived.length === Object.keys(unsent).length) setStatus(s => s.startsWith('Not sent yet') ? 'Back online. Your scores were sent.' : s);
-  }, [cellsNow, unsent]);
-
-  // A host can end and resume while this browser has no signal. The server
-  // rejects drafts from that earlier round state even on a previously blank hole.
-  useEffect(() => {
-    if (!cellsNow?.capabilities.resumed_at || cellsNow.completed || !Object.keys(unsent).length) return;
+    const snapshot = cellsNow;
+    if (!snapshot || snapshot.completed || !Object.keys(unsent).length) return;
     let current = true;
     async function reconcile() {
-      const queue = await onlineQueue();
-      for (const entry of queue.entries) {
-        const { contest_id, round_id, player_id, hole } = entry.draft;
-        const key = `${round_id}:${player_id}:${hole}`;
-        if (!current || contest_id !== contestId || entry.localEdit || entry.state !== 'conflict' || !(key in unsent)) continue;
-        await resolveOnlineConflict(entry.id, 'keep-current');
-        setUnsent(scores => {
-          if (scores[key] !== entry.draft.strokes) return scores;
-          const next = { ...scores }; delete next[key]; return next;
-        });
-        setStatus((entry.receipt as { flagged?: boolean })?.flagged ? FLAGGED :
-          `Your unsent edit on hole ${hole} was not applied. Review the current score and enter it again if needed.`);
+      const { entries } = await onlineQueue();
+      if (!current || !snapshot) return;
+      const confirmed: string[] = [];
+      let message = '';
+      for (const [key, strokes] of Object.entries(unsent)) {
+        const [round, player, hole] = key.split(':');
+        const entry = entries.find(e => !e.localEdit && e.draft.contest_id === contestId &&
+          e.draft.round_id === round && e.draft.player_id === player && e.draft.hole === Number(hole));
+        const cell = snapshot.rounds.find(r => r.id === round)?.players.find(p => p.id === player)?.cells.find(c => c.hole === Number(hole));
+        if (entry?.state === 'conflict') {
+          await resolveOnlineConflict(entry.id, 'keep-current');
+          const flagged = (entry.receipt as { flagged?: boolean })?.flagged;
+          if (flagged) message = FLAGGED;
+          else if (cell?.strokes !== strokes)
+            message = `Your unsent edit on hole ${hole} was not applied. Review the current score and enter it again if needed.`;
+          else if (!message) message = `Hole ${hole} already has the score you entered.`;
+          confirmed.push(key);
+        } else if (!entry && cell && cell.strokes === strokes) confirmed.push(key);
       }
+      if (!confirmed.length) return;
+      setUnsent(scores => {
+        const next = { ...scores };
+        for (const key of confirmed) if (scores[key] === unsent[key]) delete next[key];
+        return next;
+      });
+      if (message) setStatus(message);
+      else if (confirmed.length === Object.keys(unsent).length)
+        setStatus(s => s.startsWith('Not sent yet') ? 'Back online. Your scores were sent.' : s);
     }
     void reconcile().catch(() => {});
     return () => { current = false; };

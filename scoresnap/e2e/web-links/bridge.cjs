@@ -25,8 +25,8 @@ function signature(fn) {
   }
   return signatures.get(fn);
 }
-function session(id) {
-  const exp = Math.floor(Date.now() / 1000) + 3600;
+function session(id, now = Date.now()) {
+  const exp = Math.floor(now / 1000) + 3600;
   const token = `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: id, role: 'authenticated', is_anonymous: true, exp, aud: 'authenticated' })}.local`;
   return { access_token: token, token_type: 'bearer', expires_in: 3600, expires_at: exp, refresh_token: `r-${id}`,
     user: { id, aud: 'authenticated', role: 'authenticated', is_anonymous: true, app_metadata: {}, user_metadata: {}, created_at: new Date().toISOString() } };
@@ -37,14 +37,18 @@ http.createServer((q, s) => {
     if (q.method === 'OPTIONS') return s.end();
     s.setHeader('content-type', 'application/json');
     const url = q.url.split('?')[0];
+    // The opt-in release journey advances the browser and this local auth issuer
+    // together. PostgreSQL score writes and row permissions use the real database.
+    const simulated = Number(q.headers['x-web-links-clock']);
+    const now = process.env.RELEASE_ROUND_SIM === '1' && Number.isSafeInteger(simulated) ? simulated : Date.now();
     try {
       if (url === '/auth/v1/signup') {
         const id = crypto.randomUUID();
         psql(`insert into auth.users(id,is_anonymous) values('${id}',true);`);
-        calls.push('guest sign-in'); return s.end(JSON.stringify(session(id)));
+        calls.push('guest sign-in'); return s.end(JSON.stringify(session(id, now)));
       }
       const claims = (() => { try { return JSON.parse(Buffer.from((q.headers.authorization || '').split('.')[1] || '', 'base64url').toString()); } catch { return null; } })();
-      if (url === '/auth/v1/token' && claims === null) { const id = JSON.parse(body).refresh_token.slice(2); return s.end(JSON.stringify(session(id))); }
+      if (url === '/auth/v1/token' && claims === null) { const id = JSON.parse(body).refresh_token.slice(2); calls.push('guest refresh'); return s.end(JSON.stringify(session(id, now))); }
       if (url === '/auth/v1/user') return s.end(JSON.stringify(session(claims.sub).user));
       if (url.startsWith('/rest/v1/rpc/')) {
         const fn = url.slice('/rest/v1/rpc/'.length);
@@ -68,4 +72,4 @@ http.createServer((q, s) => {
       s.statusCode = 404; s.end('{}');
     } catch (e) { s.statusCode = 500; s.end(JSON.stringify({ message: String(e.message).slice(0, 300) })); }
   });
-}).listen(54399, () => console.log('bridge on 54399'));
+}).listen(54399, '127.0.0.1', () => console.log('bridge on 127.0.0.1:54399'));

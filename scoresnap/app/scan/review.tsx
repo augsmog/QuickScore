@@ -27,7 +27,7 @@ import type { Contest, ContestGroup } from "../../src/stores/contest-store";
 import { ConfettiOverlay } from "../../src/ui/animations/ConfettiOverlay";
 
 import type { ScannedPlayer } from "../../src/services/score-parser";
-import { applyCourseHoles, autoMatchPlayers, parseReviewData, grossScore, subtotal, blockingReason, completeScores, commitQuickSettle } from "../../src/services/ocr-review";
+import { applyCourseHoles, autoMatchPlayers, parseReviewData, grossScore, subtotal, blockingReason, completeScores, commitQuickSettle, scorecardScanContext } from "../../src/services/ocr-review";
 import { posthog } from "../../src/config/posthog";
 import { posthogAppLogger } from "../../src/services/posthog-log";
 import { enqueueQuickSettleCompletion } from "../../src/services/quick-settle-completion-sync";
@@ -44,11 +44,12 @@ interface ConcernItem {
 
 export default function ScanReviewScreen() {
   const router = useRouter();
-  const { contestId, groupId, scanData, photoUri } = useLocalSearchParams<{
+  const { contestId, groupId, scanData, photoUri, sourceContext } = useLocalSearchParams<{
     contestId?: string;
     groupId?: string;
     scanData?: string;
     photoUri?: string;
+    sourceContext?: string;
   }>();
 
   const contests = useContestStore((s) => s.contests);
@@ -137,7 +138,18 @@ export default function ScanReviewScreen() {
       ? owners[0].group : null;
   });
   const importPlayers = scannedPlayers.filter((_, i) => !excludedGroups[i]);
-  const reason = blockingReason(scannedPlayers, !!contestId, contest?.course.holes.map(h => h.num)) || (contestId &&
+  function scanStillApplies(target: Contest | undefined) {
+    if (!contestId) return true;
+    if (!target || target.status !== "active") return false;
+    // A previously opened review from an older app can still apply to an uninterrupted round.
+    if (!sourceContext) return !target.resumedAt;
+    const auth = useAuthStore.getState();
+    const account = auth.isAnonymous ? "anonymous" : auth.session?.user.id ?? "signed-out";
+    const round = target.isTournament ? target.rounds?.find(r => r.number === target.currentRound) : undefined;
+    return sourceContext === scorecardScanContext(account, contestId, round?.id ?? null, target);
+  }
+  const changedRound = "This round changed. Open a new scorecard review from the active round.";
+  const reason = !scanStillApplies(storedContest) ? changedRound : blockingReason(scannedPlayers, !!contestId, contest?.course.holes.map(h => h.num)) || (contestId &&
     (!importPlayers.length || !contest?.groups.some(g => g.id === selectedGroupId &&
       importPlayers.every(p => g.players.some(cp => cp.id === p.matchedPlayerId))))
     ? "Match players to the selected group" : null);
@@ -204,6 +216,10 @@ export default function ScanReviewScreen() {
     if (reason) return;
     try {
 
+    if (contestId && !scanStillApplies(useContestStore.getState().contests.find(c => c.id === contestId))) {
+      setCommitError(changedRound);
+      return;
+    }
     if (contestId && selectedGroupId) {
       // Flow 1: Importing into existing contest
       const group = contest?.groups.find((g) => g.id === selectedGroupId);

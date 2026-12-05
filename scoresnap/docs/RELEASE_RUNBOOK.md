@@ -41,17 +41,20 @@ Decision (Augie, Oct 21 2026): TestFlight goes through **Expo EAS**, so releases
    - Works only while `runtimeVersion` (app version) matches the installed build. Bump the version or change native deps → do a new build instead.
    - Users get the update on next app launch (second launch on some devices).
 
-## 2. App Store path (later)
+## 2. Production candidate and App Store distribution
 
 1. Fill App Store metadata once in App Store Connect (or keep it in repo with `eas metadata`): name **SnapScore**, subtitle, description, keywords, support URL, **privacy policy URL**, age rating, screenshots (6.7" and 6.1" iPhone), App Privacy answers (data collected: name, scores; camera for scanning), and review notes with a demo login or guest path (reviewers need to reach the core flow without a real account; the GS-5 guest join helps).
-2. Build for production and submit:
+2. From the clean candidate checkout, run the **Production round simulation** workflow on this exact commit. Dispatch it on the candidate branch or tag the intended commit with `production-candidate-*`. The workflow only tests and retains evidence. It never uploads a binary or publishes an update. Review its summary and screenshots, then obtain the existing release approval. See [release simulation and physical checks](PRODUCTION_ROUND_SIMULATION.md).
+
+   For approved production EAS distribution, use the repository wrapper from `scoresnap/`. It checks the most recent simulation for the checked-out SHA before starting EAS. It uses the box’s `eas_run.sh` when installed and the repository-local EAS executable elsewhere.
+
    ```sh
-   EXPO_TOKEN=*** eas build --platform ios --profile production --auto-submit --non-interactive
-   # or submit an existing build:
-   EXPO_TOKEN=*** eas submit --platform ios --profile production --latest --non-interactive
+   node scripts/release/distribute.cjs check                   # read-only CI verification
+   node scripts/release/distribute.cjs build                   # production iOS build and auto-submit
+   node scripts/release/distribute.cjs submit <EAS-build-uuid>  # existing build at the verified SHA
    ```
 3. In App Store Connect: attach the build to the version, answer export compliance (`ITSAppUsesNonExemptEncryption: false` in `app.json` avoids the prompt), and **Submit for Review**. Submitting for review and releasing are Augie's call each time.
-4. After approval: release manually or phased. Post-release JS fixes: `eas update --channel production`.
+4. After approval: release manually or phased. For an approved production JS-only update, check out its verified revision and run `node scripts/release/distribute.cjs update "<what changed>"`. The wrapper uses the production channel and EAS environment.
 5. Pre-submit checklist: in-app purchases (RevenueCat) configured or hidden; Sign in with Apple present if any third-party login is offered; account deletion available in-app if accounts exist; no placeholder Supabase URL in production builds.
 
 ## 3. Costs (expo.dev/pricing, checked Oct 21 2026)

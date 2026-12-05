@@ -24,7 +24,7 @@ export function RoundStatusSheet({ contest, visible, onClose }: {
     return () => sub.remove();
   }, [visible, onClose]);
   const ended = contest.completionReason === "ended_early";
-  const roundAction = visible && <EndRoundAction contest={contest} onRoundChanged={onClose} />;
+  const roundAction = visible && <EndRoundAction contest={contest} onRoundChanged={onClose} onReviewHole={onClose} />;
   return (
     <View pointerEvents={visible ? "auto" : "none"}
       style={[StyleSheet.absoluteFill, { zIndex: 50, elevation: 50, justifyContent: "flex-end",

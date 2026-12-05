@@ -3,15 +3,19 @@ const { act, create } = require('react-test-renderer');
 const loadTs = require('./helpers/load-ts.cjs');
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
-function setup({ contest = {}, role = 'host', guestBound = false, memberStatus = 'approved', anonymous = false, statusSheet = false, visible = true } = {}) {
-  const round = { id: 'round', status: 'active', creatorId: 'owner', eventKind: 'ordinary', groups: [{players: [{ scores: [3, 0] }]}], ...contest };
+function setup({ contest = {}, role = 'host', guestBound = false, memberStatus = 'approved', anonymous = false, statusSheet = false, visible = true, path = '/contest/round', snapshot } = {}) {
+  const round = { id: 'round', status: 'active', creatorId: 'owner', eventKind: 'ordinary', course: {name:'Course', holes:Array.from({length:18}, (_, i) => ({num:i+1, par:4, hcp:i+1}))}, games:['stroke_play'], betUnit:5, groups: [{id:'g',players: [{id:'pat',name:'Pat',handicap:0,scores: [3, ...Array(17).fill(0)]}]}], ...contest };
   const endRoundEarly = jest.fn(async () => {});
   const resumeRound = jest.fn(async () => {});
   const showAlert = jest.fn();
+  const replace = jest.fn(), viewClubhouseHole = jest.fn();
   const onRoundChanged = jest.fn();
   const picker = state => select => select(state);
   const load = loadTs({
     '@/services/platform-alert': {showAlert},
+    'expo-router': {useRouter:()=>({replace}), usePathname:()=>path},
+    './ClubhouseHoleHeader': {viewClubhouseHole},
+    '../services/cross-device': {onlineEnabled: !!snapshot},
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({bottom: 20}) },
     './OnlineSyncPanel': {OnlineSyncPanel: 'OnlineSyncPanel'},
     './LiveShare': {LiveShare: 'LiveShare'},
@@ -19,7 +23,7 @@ function setup({ contest = {}, role = 'host', guestBound = false, memberStatus =
     'react-native': { Platform: {OS: 'web'}, Pressable: 'Pressable', Text: 'Text', View: 'View', ScrollView: 'ScrollView', StyleSheet: { create: value => value } },
     './SafeScreen': { FullScreenSheet: 'Modal', SheetSurface: 'Surface' },
     '../stores/auth-store': { useAuthStore: picker({user: {id: 'owner'}, isAnonymous: anonymous}) },
-    '../stores/online-store': { useOnlineStore: picker({events: {round: {membership: {role, status: memberStatus}}}}) },
+    '../stores/online-store': { useOnlineStore: picker({events: {round: {snapshot, membership: {role, status: memberStatus}}}}) },
     '../stores/guest-store': { useGuestStore: picker({bindings: guestBound ? [{contestId: 'round'}] : []}) },
     '../stores/contest-store': { useContestStore: {getState: () => ({endRoundEarly, resumeRound})} },
   });
@@ -30,7 +34,7 @@ function setup({ contest = {}, role = 'host', guestBound = false, memberStatus =
     : React.createElement(EndRoundAction, {contest: round, onRoundChanged});
   act(() => { tree = create(screen); });
   const button = name => tree.root.findByProps({testID: name});
-  return { tree, button, endRoundEarly, resumeRound, showAlert, onRoundChanged };
+  return { tree, button, endRoundEarly, resumeRound, showAlert, onRoundChanged, replace, viewClubhouseHole, round };
 }
 beforeEach(() => jest.spyOn(console, 'error').mockImplementation((...args) => {
   if (!String(args[0]).startsWith('react-test-renderer is deprecated')) throw Error(args.join(' '));
@@ -44,7 +48,7 @@ test.each([
   expect(setup(input).tree.toJSON()).toBeNull();
 });
 test('a scoreless card can be reviewed, cancelled without saving, then ended explicitly', async () => {
-  const {tree, button, endRoundEarly, onRoundChanged} = setup({contest: {groups: [{players: [{scores: [0,0]}]}]}});
+  const {tree, button, endRoundEarly, onRoundChanged} = setup({contest: {groups: [{id:'g',players: [{id:'pat', name:'Pat', handicap:0, scores: Array(18).fill(0)}]}]}});
   act(() => button('end-round').props.onPress());
   expect(JSON.stringify(tree.toJSON())).toContain('No scores have been recorded.');
   expect(JSON.stringify(tree.toJSON())).toContain('You can resume this round later.');
@@ -60,7 +64,7 @@ test('a refused close stays open, and concurrent confirmation sends only one ret
   const {tree, button, endRoundEarly, onRoundChanged} = setup();
   endRoundEarly.mockRejectedValueOnce(new Error('Sync the scores first.'));
   act(() => button('end-round').props.onPress());
-  expect(JSON.stringify(tree.toJSON())).toContain('Unplayed holes stay blank');
+  expect(tree.root.findByProps({testID: 'end-round-gaps'})).toBeDefined();
   expect(JSON.stringify(tree.toJSON())).toContain('You can resume this round later.');
   await act(async () => button('end-round-confirm').props.onPress());
   expect(tree.root.findByProps({accessibilityRole:'alert'}).props.children).toBe('Sync the scores first.');
@@ -94,7 +98,7 @@ test.each([
 
 test('a freshly mounted ended card with no strokes offers a one-press resume for the same end generation', async () => {
   const {tree, button, resumeRound, endRoundEarly, onRoundChanged} = setup({
-    contest: {...ended, groups: [{players: [{scores: [0,0]}]}]},
+    contest: {...ended, groups: [{id:'g',players: [{id:'pat', name:'Pat', handicap:0, scores: Array(18).fill(0)}]}]},
   });
   expect(tree.root.findAllByType('Modal')).toHaveLength(0);
   expect(button('resume-round').props.accessibilityLabel).toBe('Resume round');
@@ -135,4 +139,44 @@ test('an open Round status sheet resumes from above its sharing controls and dis
 test('the hidden status sheet does not leave a second recovery button behind the active scorecard', () => {
   const {tree} = setup({contest: ended, statusSheet:true, visible:false});
   expect(tree.root.findAllByProps({testID: 'resume-round'})).toHaveLength(0);
+});
+
+function saturdayCard() {
+  const players = ['Augie', 'Sam', 'Lee', 'Pat'].map((name,i) => ({
+    id:name, name, handicap:0, scores:[4,4,4,4,4,i === 3 ? 0 : 3,...Array(12).fill(0)],
+  }));
+  return {groups:[{id:'g', players}]};
+}
+const fieldText = text => typeof text === 'string' || typeof text === 'number' ? String(text)
+  : Array.isArray(text) ? text.map(fieldText).join('') : text?.children ? fieldText(text.children) : '';
+
+test.each(['/contest/round','/contest/round/leaderboard'])('the sheet describes the entire card and Review takes the organizer to the named hole from %s', path => {
+  const {tree, button, round, viewClubhouseHole, replace, endRoundEarly} = setup({contest:saturdayCard(), path});
+  act(() => button('end-round').props.onPress());
+  const summary = tree.root.findByProps({testID:'end-round-gaps'});
+  expect(fieldText(summary)).toContain('No score for Pat');
+  expect(fieldText(summary)).toContain('No scores recorded on holes 7–18.');
+  act(() => button('review-missing-hole-6').props.onPress());
+  expect(viewClubhouseHole).toHaveBeenCalledWith(round,6);
+  if (path.endsWith('leaderboard')) expect(replace).toHaveBeenCalledWith('/contest/round/scorecard');
+  else expect(replace).not.toHaveBeenCalled();
+  expect(tree.root.findAllByType('Modal')).toHaveLength(0);
+  expect(endRoundEarly).not.toHaveBeenCalled();
+  expect(round.groups[0].players[3].scores[5]).toBe(0);
+});
+test('from round status a confirmed shared score is used instead of a stale local entry', () => {
+  const contest = saturdayCard();
+  const snapshot = {contest_id:'round', protocol:1, id_map:[], rounds:[{id:'round',players:[
+    {id:'Pat',cells:[{hole:6,strokes:3}]},{id:'Lee',cells:[{hole:6,strokes:null}]},
+  ]}]};
+  const {tree, button, endRoundEarly, viewClubhouseHole, onRoundChanged, replace} = setup({contest,snapshot,statusSheet:true,path:'/contest/round/games'});
+  act(() => button('end-round').props.onPress());
+  const summary = fieldText(tree.root.findByProps({testID:'end-round-gaps'}));
+  expect(summary).toContain('No score for Lee');
+  expect(summary).not.toContain('No score for Pat');
+  act(() => button('review-missing-hole-6').props.onPress());
+  expect(viewClubhouseHole).toHaveBeenCalledTimes(1);
+  expect(onRoundChanged).toHaveBeenCalledTimes(1);
+  expect(replace).toHaveBeenCalledWith('/contest/round/scorecard');
+  expect(endRoundEarly).not.toHaveBeenCalled();
 });
