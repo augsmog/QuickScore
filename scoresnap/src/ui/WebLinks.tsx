@@ -61,12 +61,12 @@ export function WebLinks({ contest }: { contest: Contest }) {
   const remove = (member: LinkMember) => showAlert('Remove this web scorer?', `${memberLabel(member)} can no longer enter scores. Scores already entered stay.`,
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Remove', style: 'destructive', onPress: () => void run(async () => { await api.remove(contest.id, member.member_id); await refresh(); return 'Web scorer removed.'; }) }]);
   const players = event!.snapshot.rounds[0]?.players.filter(p => p.group_id) ?? [];
-  const button = (label: string, action: () => void, id: string, danger = false) => <Pressable testID={id} accessibilityRole="button" disabled={busy} onPress={action} style={{ minHeight: 44, justifyContent: 'center', opacity: busy ? 0.5 : 1 }}>
+  const button = (label: string, action: () => void, id: string, danger = false) => <Pressable testID={id} accessibilityRole="button" disabled={busy} onPress={action} style={{ minHeight: 46, minWidth: 44, justifyContent: 'center', borderBottomWidth: 1, borderColor: COLORS.sheetBorder, opacity: busy ? 0.5 : 1 }}>
     <Text style={{ fontFamily: FONTS.semibold, fontSize: 16, color: danger ? COLORS.error : COLORS.primary }}>{label}</Text>
   </Pressable>;
 
-  return <View testID="web-links" style={{ paddingHorizontal: 20, paddingTop: 12, gap: 2 }}>
-    <Text accessibilityRole="header" style={{ fontFamily: FONTS.headline, fontSize: 18, color: COLORS.text }}>For people without the app</Text>
+  return <View testID="web-links" style={{ paddingHorizontal: 20, paddingTop: 14, paddingBottom: 12, gap: 6 }}>
+    <Text accessibilityRole="header" style={{ fontFamily: FONTS.headline, fontSize: 24, color: COLORS.text }}>For people without the app</Text>
     <Text style={{ fontFamily: FONTS.regular, fontSize: 14, lineHeight: 20, color: COLORS.textDim }}>A player link lets someone keep their group's card in a browser. A spectator link only watches.</Text>
     {button('Share player link', () => void share('player'), 'web-share-player')}
     {button('Share spectator link', () => void share('spectator'), 'web-share-spectator')}
@@ -74,7 +74,7 @@ export function WebLinks({ contest }: { contest: Contest }) {
     {members.length > 0 && <Text accessibilityRole="header" style={{ fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.text, marginTop: 8 }}>Scoring on the web</Text>}
     {members.map(member => <View key={member.member_id} testID={`web-member-${member.player_name}`} style={{ paddingVertical: 4 }}>
       <Text style={{ fontFamily: FONTS.regular, fontSize: 15, color: COLORS.text }}>{memberLabel(member)}</Text>
-      <View style={{ flexDirection: 'row', gap: 24 }}>
+      <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}>
         {button(moving === member.member_id ? 'Cancel move' : 'Move to another card', () => setMoving(moving === member.member_id ? null : member.member_id), `web-move-${member.player_name}`)}
         {button('Remove', () => remove(member), `web-remove-${member.player_name}`, true)}
       </View>

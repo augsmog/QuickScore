@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One command: throwaway local Postgres with the repo's schema plus the two PROPOSED web
+# One command: throwaway local Postgres with the repo's schema plus the PROPOSED web and early-end
 # files, a local stand-in for the hosted backend, the site build, and the three-browser journey.
 # Touches nothing outside this machine. Needs: Node, Playwright's Chromium, and either
 # PostgreSQL 16 or 17 installed, or Docker (then nothing else: it runs postgres:17 in a container).
@@ -53,8 +53,8 @@ qf() { local file=$1; shift; q "$@" <"$file"; }
 qf "$work/sql/offline-bootstrap.sql" >"$work/apply.log" 2>&1
 qf "$work/sql/stubs.sql" >>"$work/apply.log" 2>&1
 for m in "$work"/sql/migrations/*.sql; do qf "$m" >>"$work/apply.log" 2>&1 || { echo "FAILED $m"; tail -5 "$work/apply.log"; exit 1; }; done
-# Proposals already live in production, then the two under test.
-for p in 20261031230000_restore_game_settings 20261101020000_owner_discovery 20261101190000_owner_invite_snapshot 20261128000000_web_player_links 20261128010000_web_score_rules; do
+# Proposals already live in production, then the web rules and early-end proposal under test.
+for p in 20261031230000_restore_game_settings 20261101020000_owner_discovery 20261101190000_owner_invite_snapshot 20261128000000_web_player_links 20261128010000_web_score_rules 20261205000000_end_casual_round; do
   qf "$work/sql/proposed/$p.sql" >>"$work/apply.log" 2>&1 || { echo "FAILED $p"; tail -5 "$work/apply.log"; exit 1; }; done
 # A server suite that does not print its PASS line stops the whole run (non-zero exit).
 suite() { local f=$1 pass=$2; if qf "$app/supabase/tests/$f" | grep -q "$pass"; then echo "PASS  server test (supabase/tests/$f)"; else echo "FAIL  server test (supabase/tests/$f)"; exit 1; fi; }
@@ -62,6 +62,7 @@ suite web-player-links.sql "PASS: web player links"
 suite web-score-rules.sql "PASS: web score rules"
 suite web-review-findings.sql "PASS: web review findings"
 suite web-purge-cut.sql "PASS: web purge cut"
+suite end-casual-round.sql "PASS: early ending"
 token=$(qf "$work/sql/seed.sql" -At | tail -1)
 dist=${DIST:-}
 if [ -z "$dist" ]; then

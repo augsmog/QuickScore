@@ -3,7 +3,7 @@ import { supabase } from '../db/supabase';
 import type { Contest } from '../stores/contest-store';
 import { useAuthStore } from '../stores/auth-store';
 import { assertLiveShareActor } from './live-share-auth';
-import { buildSnapshot, validShareToken, type SharedRound } from './live-share-snapshot';
+import { applySealedWatchCard, buildSnapshot, validShareToken, type SharedRound } from './live-share-snapshot';
 export { buildSnapshot, validShareToken } from './live-share-snapshot';
 let queue = Promise.resolve();
 function actorIdNow() {
@@ -15,12 +15,27 @@ export function publishSnapshot(contest: Contest, expectedActorId = actorIdNow()
   const task = queue.catch(() => {}).then(async () => {
     const { data: { session } } = await supabase.auth.getSession();
     assertLiveShareActor(session, expectedActorId);
+    if (contest.completionReason === 'ended_early') return;
+    await (await import('../stores/contest-store')).rememberRoundTransport(contest.id, 'watchSharingAttempted');
     const { error } = await supabase.rpc('publish_shared_round', { p_local_id: contest.id, p_snapshot: buildSnapshot(contest) });
     if (error) throw new Error('Scoreboard sync failed. Try sharing again.');
   });
   queue = task;
   return task;
 }
+/** Serialize closure behind in-flight publications and require the owner's terminal receipt. */
+export async function endWatchRound(contest: Contest, actorId: string): Promise<{ contest: Contest; endedAt: string }> {
+  await queue.catch(() => {});
+  const { data: { session } } = await supabase.auth.getSession();
+  assertLiveShareActor(session, actorId);
+  const snapshot = buildSnapshot({ ...contest, status: 'completed', completionReason: 'ended_early' });
+  const { data, error } = await supabase.rpc('end_published_round', { p_local_id: contest.id, p_snapshot: snapshot });
+  if (error || data?.status !== 'ended' || typeof data.ended_at !== 'string')
+    throw new Error('The shared scoreboard did not confirm the end. Reconnect and try again.');
+  if (!data.snapshot) throw new Error('The server did not return the saved scoreboard. Reconnect and retry.');
+  return { contest: applySealedWatchCard(contest, data.snapshot), endedAt: data.ended_at };
+}
+
 export async function createLiveLink(contest: Contest, expectedActorId = actorIdNow()) {
   if (!REAL_AUTH_CONFIGURED) throw new Error('Live sharing needs a configured Supabase account. Offline scores stay on this device.');
   await publishSnapshot(contest, expectedActorId);

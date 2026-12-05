@@ -1,6 +1,5 @@
-import { LocalJoinLimitationBanner } from './LocalJoinLimitationBanner';
 import { getLocalJoinLimitation } from '../services/local-join-limitation';
-import { enrollNewRound } from '../services/online-enrollment';
+import { enrollNewRound, insertHostRound } from '../services/online-enrollment';
 import { supabase } from '../db/supabase';
 import { client, onlineEnabled } from '../services/cross-device';
 import { useOnlineStore } from '../stores/online-store';
@@ -13,20 +12,20 @@ import { useContestStore, type Contest } from "../stores/contest-store";
 import { generateJoinCode } from "../services/guest-join";
 import { COLORS } from "./theme";
 import { CROSS_DEVICE_SHARING_ENABLED, NATIVE_LINKS_ENABLED } from "../config/features";
-import { isCompactViewport } from './compact-viewport';
 
 // Rounds this app session already tried to switch sharing on for; one quiet try each.
 const autoTried = new Set<string>();
 
 export function ContestJoinCode({ contest }: { contest: Contest }) {
   const [message, setMessage] = useState("");
+  const ended = contest.completionReason === "ended_early";
   useEffect(() => {
-    if (contest.remoteRestored || contest.joinCode) return;
+    if (ended || contest.remoteRestored || contest.joinCode) return;
     // Re-read at effect time: discovery may have replaced the rendered local row.
     const state = useContestStore.getState();
     const current = state.contests.find(c => c.id === contest.id);
-    if (current && !current.remoteRestored && !current.joinCode) state.updateContest(current.id, { joinCode: generateJoinCode(state.contests.map(c => c.joinCode || "")) });
-  }, [contest.id, contest.joinCode, contest.remoteRestored]);
+    if (current && current.completionReason !== "ended_early" && !current.remoteRestored && !current.joinCode) state.updateContest(current.id, { joinCode: generateJoinCode(state.contests.map(c => c.joinCode || "")) });
+  }, [contest.id, contest.joinCode, contest.remoteRestored, ended]);
   const event = useOnlineStore(s => s.events[contest.id]);
   const enabled = event?.snapshot?.protocol === 1;
   const actor = useAuthStore(s => s.remoteUserId);
@@ -44,7 +43,7 @@ export function ContestJoinCode({ contest }: { contest: Contest }) {
     let mounted = true;
     setMessage('');
     setFailedSnapshot(undefined);
-    if (!onlineEnabled || !actor || oldRound) { setChecking(false); setCheckedContext(undefined); }
+    if (ended || !onlineEnabled || !actor || oldRound) { setChecking(false); setCheckedContext(undefined); }
     else {
       setChecking(true);
     // Owner-hosts need not have a membership row. Memory-only snapshots disappear
@@ -55,7 +54,7 @@ export function ContestJoinCode({ contest }: { contest: Contest }) {
       }).finally(() => { if (mounted) { setCheckedContext({ id: contest.id, actor }); setChecking(false); } });
     }
     return () => { mounted = false; if (context.current === operation) context.current = null; };
-  }, [contest.id, actor, oldRound]);
+  }, [contest.id, actor, oldRound, ended]);
   const [busy, setBusy] = useState(false);
   const enable = async (quiet = false) => {
     if (contest.remoteRestored) { setMessage(OWNER_INVITE_UNAVAILABLE); return; }
@@ -65,7 +64,10 @@ export function ContestJoinCode({ contest }: { contest: Contest }) {
       if (!session || session.user.is_anonymous) throw Error('Sign in with email or Apple to enable online sharing.');
       if (oldRound) throw Error(OLD_ROUND_NOT_SHAREABLE);
       await enrollNewRound(contest, session.user.id, {
-        create: async row => { const {error} = await supabase.from('contests').insert(row); if (error && error.code !== '23505') throw error; },
+        create: async row => {
+          await (await import('../stores/contest-store')).rememberRoundTransport(contest.id, 'onlineSharingAttempted');
+          await insertHostRound(row, values => supabase.from('contests').insert(values));
+        },
         rpc: async (name, args) => { const {data,error} = await supabase.rpc(name,args); if(error) throw error; return data; },
       });
       await client.rejoinHost(contest.id);
@@ -130,21 +132,30 @@ export function ContestJoinCode({ contest }: { contest: Contest }) {
   const visibleMessage = contest.remoteRestored && code && !checkFailed && message === OWNER_INVITE_UNAVAILABLE ? '' : message;
   
   // Hide same-browser-only join codes until cross-device sharing is ready
-  if (!CROSS_DEVICE_SHARING_ENABLED) {
+  if (ended || !CROSS_DEVICE_SHARING_ENABLED) {
     return null;
   }
   
-  const compact = Platform.OS === 'web' && typeof window !== 'undefined' && isCompactViewport({ width: window.innerWidth, height: window.innerHeight });
-  return <View style={{ paddingHorizontal: 20, paddingBottom: compact ? 2 : 10 }}>
-    {onlineEnabled && oldRound && <Text testID="old-round-not-shareable" style={{ color: COLORS.textDim, paddingVertical: 12 }}>{OLD_ROUND_NOT_SHAREABLE}</Text>}
-    {onlineEnabled && !oldRound && !enabled && !contest.remoteRestored && <Pressable disabled={busy || checking} onPress={() => void enable()}><Text style={{color: COLORS.primary, paddingVertical: 12}}>{checking ? 'Checking online sharing…' : busy ? 'Enabling…' : 'Enable online sharing'}</Text></Pressable>}
-    {contest.remoteRestored && checking && <Text style={{ color: COLORS.textDim }}>Checking online sharing…</Text>}
-    {!!code && (enabled || !onlineEnabled) && <><Text testID="organizer-join-code" style={{ color: COLORS.primary }}>Join code: {code}</Text>
-
-    {!onlineEnabled && <LocalJoinLimitationBanner />}
-    <Pressable accessibilityRole="button" accessibilityLabel="Invite players" onPress={share} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: COLORS.text, paddingVertical: compact ? 4 : 8 }}>{onlineEnabled ? "Copy / share invite" : "Copy / share local invite"}</Text></Pressable>
-    </>}
-    {restoredUnavailable && !message && <Text style={{ color: COLORS.textDim }}>{OWNER_INVITE_UNAVAILABLE}</Text>}
-    {!!visibleMessage && <Text style={{ color: COLORS.textDim }}>{visibleMessage}</Text>}
+  const panelText = { color: COLORS.bg, fontSize: 14 };
+  return <View style={{ backgroundColor: COLORS.pine, paddingHorizontal: 18 }}>
+    {onlineEnabled && oldRound && <Text testID="old-round-not-shareable" style={[panelText, { paddingVertical: 8 }]}>{OLD_ROUND_NOT_SHAREABLE}</Text>}
+    {onlineEnabled && !oldRound && !enabled && !contest.remoteRestored && <Pressable accessibilityRole="button" disabled={busy || checking}
+      onPress={() => void enable()} style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Text style={panelText}>{checking ? 'Checking online sharing…' : busy ? 'Enabling…' : 'Enable online sharing'}</Text>
+    </Pressable>}
+    {contest.remoteRestored && checking && <Text style={panelText}>Checking online sharing…</Text>}
+    {!!code && (enabled || !onlineEnabled) && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 46, gap: 10, borderBottomWidth: 1, borderBottomColor: '#496553' }}>
+      <View style={{ flex: 1, paddingVertical: 3 }}>
+        <Text testID="organizer-join-code" style={panelText}>Join code: {code}</Text>
+        {!onlineEnabled && <Text testID="local-join-limitation" accessibilityHint={getLocalJoinLimitation().message} style={{ fontSize: 13, color: '#D2DACA' }}>{Platform.OS === 'web' ? 'Same browser only' : 'This device only'}</Text>}
+      </View>
+      <Pressable accessibilityRole="button" accessibilityLabel="Invite players" onPress={share}
+        accessibilityHint={!onlineEnabled ? getLocalJoinLimitation().message : undefined}
+        style={{ minHeight: 44, maxWidth: '49%', justifyContent: 'center' }}>
+        <Text style={[panelText, { textDecorationLine: 'underline' }]}>{onlineEnabled ? "Copy / share invite" : "Copy / share local invite"}</Text>
+      </Pressable>
+    </View>}
+    {restoredUnavailable && !message && <Text style={panelText}>{OWNER_INVITE_UNAVAILABLE}</Text>}
+    {!!visibleMessage && <Text accessibilityLiveRegion="polite" style={panelText}>{visibleMessage}</Text>}
   </View>;
 }

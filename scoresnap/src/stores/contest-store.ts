@@ -1,5 +1,6 @@
 import type { FlightRule } from "../engine/flights";
 import type { CutRule } from "../engine/cut-line";
+import type { EventKind } from '../services/round-lifecycle';
 import { useOnlineStore } from './online-store';
 import { completeScores } from "../services/ocr-review";
 import { REAL_AUTH_CONFIGURED } from "../config/auth";
@@ -19,12 +20,15 @@ function tracksOnlineEdits(contestId: string): boolean {
   return !!useOnlineStore.getState().events[contestId] || (REAL_AUTH_CONFIGURED && require('../config/features').CROSS_DEVICE_SHARING_ENABLED);
 }
 
+function lifecycle(): typeof import('../services/round-lifecycle') {
+  return require('../services/round-lifecycle');
+}
+
 // Load new-rule validation at the mutation boundary; legacy guest scoring stays independent of host services.
 function validateHostContest(contest:Contest,_tier?:unknown){return require("../engine/contest-validation").validateHostContest(contest,require("./scan-store").useScanStore.getState().tier);}
 function validateContestChange(before:Contest,after:Contest){return require("../engine/contest-validation").validateContestChange(before,after);}
 function validateAuxiliaryWrite(...args:Parameters<typeof import("../engine/contest-validation").validateAuxiliaryWrite>){return require("../engine/contest-validation").validateAuxiliaryWrite(...args);}
 function validateScoreWrite(...args:Parameters<typeof import("../engine/contest-validation").validateScoreWrite>){if(args[0].gameConfig?.rulesVersion===1)return require("../engine/contest-validation").validateScoreWrite(...args);}
-function calculateContestSettlement(contest:Contest){return require("../engine/contest-results").calculateContestSettlement(contest);}
 function scopeKey(roundId:string|undefined,groupId:string):string{return require("../engine/contest-results").scopeKey(roundId,groupId);}
 
 export interface ContestGroup {
@@ -61,6 +65,14 @@ export interface Contest {
   name: string;
   course: Course;
   status: "active" | "completed";
+  eventKind?: EventKind;
+  creatorId?: string;
+  localCreator?: boolean;
+  onlineSharingAttempted?: boolean;
+  watchSharingAttempted?: boolean;
+  completionReason?: "ended_early";
+  endedAt?: string;
+  earlySettlementPending?: boolean;
   betUnit: number;
   hasTeams: boolean;
   teams?: TeamInfo[]; // up to 20 teams
@@ -119,6 +131,7 @@ interface ContestState {
   ) => void;
 
   completeContest: (id: string) => void;
+  endRoundEarly: (id: string) => Promise<void>;
 
   // Auxiliary data for Tier 2 games (Wolf, Hammer, Snake, Greenies, BBB)
   updateAuxiliaryData: (
@@ -139,6 +152,22 @@ interface ContestState {
   resetAll: () => void;
 }
 
+const endingRound = new Set<string>();
+
+function assertNoEndInProgress(id: string) {
+  if (endingRound.has(id)) throw new Error("The round is being ended. Wait for confirmation.");
+}
+
+function endActor(id: string) {
+  const auth = useAuthStore.getState();
+  return {
+    actorId: auth.session?.user?.id,
+    anonymous: auth.isAnonymous,
+    membership: useOnlineStore.getState().events[id]?.membership,
+    guestBound: (require('./guest-store') as typeof import('./guest-store')).useGuestStore.getState().bindings.some(b => b.contestId === id),
+  };
+}
+
 export const useContestStore = create<ContestState>()(
   persist(
     (set, get) => ({
@@ -151,13 +180,32 @@ export const useContestStore = create<ContestState>()(
         const auth = useAuthStore.getState();
         if (REAL_AUTH_CONFIGURED && (!auth.session || auth.isAnonymous || !/^[0-9a-f-]{36}$/i.test(auth.user?.id || ""))) throw new Error("Sign in to organize a contest.");
         validateHostContest(contest);
-        set((state) => ({ contests: [...state.contests, { ...contest, joinCode: generateJoinCode(state.contests.map(c => c.joinCode || "")) }] }));
+        set(state => {
+          if (state.contests.some(c => c.id === contest.id)) throw new Error("This round already exists.");
+          if (contest.completionReason || contest.endedAt || contest.remoteRestored)
+            throw new Error("Use the verified restore or end action for an existing round.");
+          const saved: Contest = { ...contest, creatorId: auth.session?.user?.id, localCreator: !REAL_AUTH_CONFIGURED,
+            eventKind: lifecycle().isTournamentStructure(contest) ? "tournament" : "ordinary",
+            joinCode: generateJoinCode(state.contests.map(c => c.joinCode || "")) };
+          return { contests: [...state.contests, saved] };
+        });
       },
 
       updateContest: (id, updates) =>
         set((state) => ({
           contests: state.contests.map((c) =>
-            c.id === id ? (()=>{const next={...c,...updates};validateContestChange(c,next);if(updates.games || updates.gameConfig || updates.groups || updates.rounds)validateHostContest(next);return next;})() : c
+            c.id === id ? (() => {
+              assertNoEndInProgress(id);
+              const reserved: (keyof Contest)[] = ['id','creatorId','localCreator','eventKind','completionReason','endedAt','earlySettlementPending','watchSharingAttempted','onlineSharingAttempted','remoteRestored','status'];
+              if (reserved.some(key => key in updates && updates[key] !== c[key])) throw new Error("Use the round's dedicated lifecycle action.");
+              if (c.completionReason === 'ended_early' && Object.keys(updates).some(key => key !== 'liveShareEnabled'))
+                throw new Error("This ended round is locked.");
+              const next = { ...c, ...updates };
+              validateContestChange(c, next);
+              if (updates.games || updates.gameConfig || updates.groups || updates.rounds) validateHostContest(next);
+              if (lifecycle().isTournamentStructure(next)) next.eventKind = 'tournament';
+              return next;
+            })() : c
           ),
         })),
 
@@ -176,6 +224,7 @@ export const useContestStore = create<ContestState>()(
       },
 
       updateScore: (contestId, groupId, playerId, hole, strokes) => {
+        assertNoEndInProgress(contestId);
         let roundId: string | null = useOnlineStore.getState().events[contestId]?.snapshot.protocol === 1 ? contestId : null;
         let roundNumber = 1;
         const onlineEdit = tracksOnlineEdits(contestId) ? require("expo-crypto").randomUUID() as string : undefined;
@@ -261,6 +310,7 @@ export const useContestStore = create<ContestState>()(
       },
 
       importScores: (contestId, groupId, playerScores) => {
+        assertNoEndInProgress(contestId);
         const contest = get().contests.find(c => c.id === contestId);
         if (!contest) throw new Error("Contest not found");
         const round = contest.isTournament ? contest.rounds?.find(r => r.number === contest.currentRound) : undefined;
@@ -291,6 +341,7 @@ export const useContestStore = create<ContestState>()(
       },
 
       applyReviewedPartialImport: (contestId, roundId, groupId, patch) => {
+        assertNoEndInProgress(contestId);
         const contest = get().contests.find(c => c.id === contestId);
         if (!contest) throw new Error("Contest not found");
         let round: RoundInfo | undefined;
@@ -345,30 +396,66 @@ export const useContestStore = create<ContestState>()(
           : { ...c, groups: updatedGroups }) }));
       },
 
+      endRoundEarly: async id => {
+        assertNoEndInProgress(id);
+        const guestStore = (require('./guest-store') as typeof import('./guest-store')).useGuestStore;
+        if (guestStore.persist && !guestStore.persist.hasHydrated()) await guestStore.persist.rehydrate();
+        assertNoEndInProgress(id);
+        const original = get().contests.find(c => c.id === id);
+        const actor = endActor(id);
+        if (!original || !lifecycle().mayEndRoundEarly(original, actor)) throw new Error("Only the organizer of an ordinary round can end it early.");
+        endingRound.add(id);
+        try {
+          let closed = original;
+          let endedAt = new Date().toISOString();
+          const online = original.onlineSharingAttempted || original.remoteRestored || actor.membership;
+          if (online) {
+            const result = await (await import('../services/cross-device')).endOnlineOrdinaryRound(original, actor.actorId!);
+            closed = result.contest;
+            endedAt = result.endedAt;
+          } else if (original.watchSharingAttempted || original.liveShareEnabled) {
+            const result = await (await import('../services/live-share')).endWatchRound(original, actor.actorId!);
+            closed = result.contest;
+            endedAt = result.endedAt;
+          }
+          if (endActor(id).actorId !== actor.actorId) throw new Error("Account changed. Refresh the round.");
+          await set(state => ({ contests: state.contests.map(c => c.id !== id ? c :
+            { ...closed, status: "completed", completionReason: "ended_early", endedAt }) }));
+        } finally {
+          endingRound.delete(id);
+        }
+      },
+
       completeContest: (id) => {
-        let completed: Contest | undefined;
-        set((state) => ({
-          contests: state.contests.map((c) =>
-            c.id === id ? (()=>{if(c.gameConfig?.rulesVersion===1 && calculateContestSettlement(c).pending) throw new Error("Confirm every score and required side-game input before completing");completed={...c,status:"completed" as const};return completed;})() : c
-          ),
-        }));
+        assertNoEndInProgress(id);
+        const round = get().contests.find(c => c.id === id);
+        if (round?.completionReason === 'ended_early') throw new Error("This round has already ended.");
+        if (!round) throw new Error('Round not found.');
+        if (round.status === 'completed') return;
+        if (require('../engine/contest-results').hasUnsettledRoundInputs(round))
+          throw new Error("Confirm every score and required side-game input before completing.");
+        if (!lifecycle().mayFinalizeOnDevice(round, endActor(id)))
+          throw new Error("Only the organizer can finalize. For shared tournaments, submit group cards in Online sync.");
+        const completed: Contest = { ...round, status: "completed" };
+        set(state => ({ contests: state.contests.map(c => c.id === id ? completed : c) }));
         // Gap 2 (AUG-744): a finished round must reach Supabase so activation (first_round_finishes)
         // counts it, even when Live Share was never toggled. Enqueue a one-shot completed snapshot for
         // an authenticated, non-anonymous owner (same guard as the organize path above). The Live Share
         // on-path already republishes via the subscribe below when liveShareEnabled, so fill only the
         // off-path here to avoid a double publish. Offline/RPC failures are swallowed like that path;
         // local scoring is unaffected.
-        if (!completed || completed.liveShareEnabled) return;
+        if (completed.liveShareEnabled) return;
         const auth = useAuthStore.getState();
         if (!REAL_AUTH_CONFIGURED || !auth.session || auth.isAnonymous || !/^[0-9a-f-]{36}$/i.test(auth.user?.id || "")) return;
         const expectedActorId = auth.user?.id ?? auth.remoteUserId ?? null;
-        void import('../services/live-share').then(m => m.publishSnapshot(completed!, expectedActorId)).catch(() => {});
+        void import('../services/live-share').then(m => m.publishSnapshot(completed, expectedActorId)).catch(() => {});
       },
 
       updateAuxiliaryData: (contestId, gameKey, hole, data, groupId) =>
         set((state) => ({
           contests: state.contests.map((c) => {
             if (c.id !== contestId) return c;
+            assertNoEndInProgress(contestId);
             if(c.status==="completed") throw new Error("Completed contest inputs are locked");
             const round=c.isTournament?c.rounds?.find(r=>r.number===c.currentRound):undefined;
             const groups=round?.groups??c.groups;
@@ -386,6 +473,9 @@ export const useContestStore = create<ContestState>()(
         })),
 
       setCurrentRound: (contestId, roundNumber) => {
+        assertNoEndInProgress(contestId);
+        if (get().contests.find(c => c.id === contestId)?.completionReason === 'ended_early')
+          throw new Error("This ended round is locked.");
         set((state) => ({
           contests: state.contests.map((c) =>
             c.id === contestId ? { ...c, currentRound: roundNumber } : c
@@ -402,6 +492,7 @@ export const useContestStore = create<ContestState>()(
         set((state) => ({
           contests: state.contests.map((c) => {
             if (c.id !== contestId) return c;
+            assertNoEndInProgress(contestId);
             if(c.status==="completed")throw new Error("Completed contests are locked");
             const rounds:RoundInfo[] = c.rounds?.length?c.rounds:[{id:generateId(),number:1,name:"Round 1",course:c.course,groups:c.groups}];
             const newRoundNumber = rounds.length + 1;
@@ -424,7 +515,7 @@ export const useContestStore = create<ContestState>()(
             };
             const auxiliaryByScope={...c.auxiliaryByScope};
             if(!c.rounds?.length)for(const group of c.groups){const previous=c.auxiliaryByScope?.[scopeKey(undefined,group.id)]??(c.groups.length===1?c.auxiliaryData:undefined);if(previous)auxiliaryByScope[scopeKey(rounds[0].id,group.id)]=previous;}
-            const next={...c,isTournament:true,rounds:[...rounds,newRound],currentRound:newRoundNumber,auxiliaryByScope};
+            const next={...c,eventKind:"tournament" as const,isTournament:true,rounds:[...rounds,newRound],currentRound:newRoundNumber,auxiliaryByScope};
             validateHostContest(next);return next;
           }),
         }));
@@ -437,6 +528,7 @@ export const useContestStore = create<ContestState>()(
       },
 
       updateRoundGroups: (contestId, roundNumber, groups) => {
+        assertNoEndInProgress(contestId);
         let roundId: string | null = useOnlineStore.getState().events[contestId]?.snapshot.protocol === 1 ? contestId : null;
         let syncedRoundNumber: number | null = null;
         set((state) => ({
@@ -498,6 +590,33 @@ export const useContestStore = create<ContestState>()(
     }
   )
 );
+
+const transportWrites = new Map<string, Promise<void>>();
+
+/** Persist the attempt before transport. A crash after a remote commit must not turn a shared round into a private one. */
+export async function rememberRoundTransport(id: string, transport: 'onlineSharingAttempted' | 'watchSharingAttempted') {
+  assertNoEndInProgress(id);
+  const contest = useContestStore.getState().contests.find(c => c.id === id);
+  if (!contest) throw new Error("This round is no longer on this device.");
+  if (contest.completionReason === 'ended_early') throw new Error("This round has already ended.");
+  const key = JSON.stringify([id, transport]);
+  const existing = transportWrites.get(key);
+  if (existing) return existing;
+  if (contest[transport]) return;
+  const write = Promise.resolve(useContestStore.setState(state => ({
+    contests: state.contests.map(c => c.id === id ? { ...c, [transport]: true } : c),
+  }))).then(() => {});
+  transportWrites.set(key, write);
+  try {
+    await write;
+  } catch (error) {
+    // No caller can reach the network before this write. Let a later attempt persist the flag again.
+    await useContestStore.setState(state => ({ contests: state.contests.map(c => c.id === id ? { ...c, [transport]: false } : c) }));
+    throw error;
+  } finally {
+    transportWrites.delete(key);
+  }
+}
 
 // Create a realistic sample contest for first-time users
 export function createSampleContest(): Contest {
@@ -656,7 +775,9 @@ export function getTournamentPlayers(contest: Contest): Player[] {
 // Serialize updates so older score snapshots cannot overtake newer ones.
 useContestStore.subscribe((state, previous) => {
   for (const contest of state.contests) {
-    if (contest.liveShareEnabled && contest !== previous.contests.find(c => c.id === contest.id)) {
+    const before = previous.contests.find(c => c.id === contest.id);
+    if (before?.liveShareEnabled && !before.watchSharingAttempted && contest.watchSharingAttempted) continue;
+    if (contest.liveShareEnabled && contest.completionReason !== 'ended_early' && contest !== before) {
       const auth = useAuthStore.getState();
       const expectedActorId = auth.user?.id ?? auth.remoteUserId ?? null;
       void import('../services/live-share').then(m => m.publishSnapshot(contest, expectedActorId)).catch(() => {

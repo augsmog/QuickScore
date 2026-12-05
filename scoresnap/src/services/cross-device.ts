@@ -30,7 +30,21 @@ export const client = onlineClient(async (name, args) => {
     if (!store.getState().contests.some((c: { id: string }) => c.id === id)) {
       store.setState((state: { contests: unknown[] }) => ({ contests: [...state.contests, require('./restore-owner-contest').restoreOwnerContest(snapshot)] }));
     } else {
-      store.setState((state: { contests: import('../stores/contest-store').Contest[] }) => ({ contests: state.contests.map(c => c.id === id && c.remoteRestored ? { ...require('./scorecard-overlay').overlayScorecard(c, snapshot), joinCode: require('./owner-invite').snapshotOwnerInviteCode(id, snapshot), games: snapshot.games, gameConfig: snapshot.game_settings?.gameConfig, betUnit: snapshot.game_settings?.betUnit ?? c.betUnit, hasTeams: snapshot.game_settings?.hasTeams ?? c.hasTeams } : c) }));
+      store.setState((state: { contests: import('../stores/contest-store').Contest[] }) => ({
+        contests: state.contests.map(c => {
+          if (c.id !== id) return c;
+          if (c.remoteRestored) return { ...require('./scorecard-overlay').overlayScorecard(c, snapshot),
+            joinCode: require('./owner-invite').snapshotOwnerInviteCode(id, snapshot), games: snapshot.games,
+            gameConfig: snapshot.game_settings?.gameConfig, betUnit: snapshot.game_settings?.betUnit ?? c.betUnit,
+            hasTeams: snapshot.game_settings?.hasTeams ?? c.hasTeams };
+          if (snapshot.capabilities?.ended_early_at) return require('./scorecard-overlay').overlayScorecard(c, snapshot);
+          // An authorized host may recover the canonical kind even after a restart on a different app version.
+          const kind = snapshot.capabilities?.event_kind;
+          if (kind && c.eventKind !== 'tournament' && c.eventKind !== kind)
+            return { ...c, eventKind: kind, onlineSharingAttempted: true };
+          return c;
+        }),
+      }));
     }
   } else if (!membership) {
     const store = require('../stores/contest-store').useContestStore;
@@ -234,3 +248,37 @@ export const tournament = {
   submit: (id: string, round: string, group: string) => writer(() => completion.submit(id, round, group)),
   finalize: (id: string) => writer(() => completion.finalize(id)),
 };
+
+/** End a shared ordinary round against a fresh owner snapshot inside the score-writer lock. */
+export function endOnlineOrdinaryRound(contest: import('../stores/contest-store').Contest, actorId: string) {
+  return writer(async () => {
+    const assertOwner = async () => {
+      const { data, error } = await supabase.auth.getSession();
+      if (error || !data.session || data.session.user.is_anonymous || data.session.user.id !== actorId)
+        throw Error('Sign in as the organizer and reconnect to end this shared round.');
+    };
+    await assertOwner();
+    const snapshot = (await client.rejoinHost(contest.id)).snapshot;
+    if (snapshot.capabilities.event_kind !== 'ordinary')
+      throw Error('This server has not confirmed an ordinary round. Use the existing completion process.');
+    const { overlayScorecard, hasUnconfirmedLocalStrokes } = await import('./scorecard-overlay');
+    if (snapshot.capabilities.ended_early_at) return {
+      contest: overlayScorecard(contest, snapshot), endedAt: snapshot.capabilities.ended_early_at,
+    };
+    if (snapshot.completed) throw Error('This round has already been finalized.');
+    if (!snapshot.capabilities.enabled) throw Error('Reconnect online scoring before ending the round.');
+    const pending = (await (await box()).inspect()).entries.some(entry => entry.draft.contest_id === contest.id);
+    if (pending || Object.keys(contest.onlineEdits ?? {}).length || hasUnconfirmedLocalStrokes(contest, snapshot))
+      throw Error('Sync this device’s scores and resolve any conflicts before ending the round.');
+    await assertOwner();
+    const { data, error } = await supabase.rpc('end_casual_round', {
+      contest_id: contest.id, expected_revision: snapshot.revision,
+    });
+    if (error || data?.status !== 'ended' || typeof data.ended_at !== 'string')
+      throw Error('The server did not confirm the end. Refresh scores and try again.');
+    const closedSnapshot = { ...snapshot, completed: true, revision: data.revision,
+      capabilities: { ...snapshot.capabilities, ended_early_at: data.ended_at, enabled: false } };
+    useOnlineStore.getState().repair(contest.id, { role: 'host', status: 'approved', player_id: null }, closedSnapshot);
+    return { contest: overlayScorecard(contest, closedSnapshot), endedAt: data.ended_at as string };
+  });
+}

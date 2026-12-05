@@ -4,6 +4,8 @@ export interface SyncChannelV1 { topic: `snapscore:${string}`; private: true; ev
 export interface SyncCapabilitiesV1 {
   api_version: 1; contract: 'snapscore-sync-v1'; protocol: number;
   enabled: boolean; revision: number; channel: SyncChannelV1;
+  event_kind?: 'ordinary' | 'tournament' | null;
+  ended_early_at?: string | null;
 }
 export interface MySyncStatusV1 {
   api_version: 1;

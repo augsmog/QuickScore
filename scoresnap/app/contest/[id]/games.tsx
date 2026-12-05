@@ -1,3 +1,4 @@
+import { earlyEndHasUnsettledResults } from "../../../src/services/round-lifecycle";
 import { executionGameConfig } from "../../../src/engine/types";
 import { actualInputLedger, ACTUAL_INPUT_GAMES } from "../../../src/engine/actual-inputs";
 import { scopedAuxiliary, calculateContestSettlement, teamCardPlayers, contestStableford, contestMatchPlay, contestPrimaryRounds } from "../../../src/engine/contest-results";
@@ -126,7 +127,25 @@ export default function GamesScreen() {
   const allPlayers = contest.groups.flatMap((g) => g.players);
   const hasScores = contest.rounds?.some(r=>r.groups.some(g=>g.players.some(p=>p.scores.some(n=>n>0)))) || (contest.games.some(g=>g==="alternate_shot"||g==="chapman")?teamCardPlayers(contest):allPlayers).some((p) => p.scores.some((s) => s > 0));
 
-  const renderAddGame = () => (
+  if (savedContest && earlyEndHasUnsettledResults(savedContest)) {
+    return <ScrollView testID="games-ended-partial" style={{ flex: 1, backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 20, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, color: COLORS.text }}>Games</Text>
+      <Text style={{ ...TYPOGRAPHY.body, color: COLORS.textDim }}>
+        {hasScores ? "The round ended before all scores and required game inputs were recorded." : "No scores recorded"}
+      </Text>
+      {contest.games.map(id => {
+        const game = ALL_GAMES.find(g => g.id === id);
+        if (!game) return null;
+        const title = id === "skins" || id === "skins_carry" ? skinsLabel(contest.gameConfig) + (id === "skins_carry" ? " (Carryover)" : "") : game.name;
+        return <View key={id} style={{ borderTopWidth: 1, borderColor: COLORS.outline, paddingVertical: 12, gap: 6 }}>
+          <Text style={{ ...TYPOGRAPHY.headlineSm, color: COLORS.text }}>{title}</Text>
+          <Text style={{ ...TYPOGRAPHY.caption, color: COLORS.textDim }}>{game.rules}</Text>
+        </View>;
+      })}
+    </ScrollView>;
+  }
+
+  const renderAddGame = () => contest.status !== "completed" && (
     <>
       <Pressable
         testID="games-add-game"
@@ -176,6 +195,7 @@ export default function GamesScreen() {
       contentContainerStyle={{ paddingBottom: 32 }}
       showsVerticalScrollIndicator={false}
     >
+      <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, color: COLORS.text, marginBottom: 16 }}>Games</Text>
       {contestPrimaryRounds(contest).flatMap(({key:roundKey,roundName,contest}) => {
         const allPlayers = contest.groups.flatMap((g) => g.players);
         return contest.games.map((gameId) => {
@@ -192,12 +212,11 @@ export default function GamesScreen() {
           <View
             key={`${roundKey}/${gameId}`}
             style={{
-              backgroundColor: COLORS.card,
-              borderColor: COLORS.border,
-              borderWidth: 1,
-              borderRadius: RADII.xl,
-              padding: 16,
-              marginBottom: 12,
+              backgroundColor: COLORS.bg,
+              borderTopColor: COLORS.primary,
+              borderTopWidth: 2,
+              paddingVertical: 14,
+              marginBottom: 16,
             }}
           >
             {roundName && <Text style={{ ...TYPOGRAPHY.labelSm, color: COLORS.textDim, marginBottom: 8 }}>{roundName}</Text>}
@@ -215,7 +234,7 @@ export default function GamesScreen() {
                   style={{
                     color: COLORS.text,
                     fontFamily: FONTS.headline,
-                    fontSize: 18,
+                    fontSize: 22,
                   }}
                 >
                   {gameId === "skins" || gameId === "skins_carry" ? skinsLabel(contest.gameConfig) + (gameId === "skins_carry" ? " (Carryover)" : "") : game.name}

@@ -1,4 +1,4 @@
-import { SafeScreen } from "../../src/ui/SafeScreen";
+import { GuestPage, guestStyles } from "../../src/ui/GuestPage";
 import { COLORS, FONTS } from "../../src/ui/theme";
 import { useEffect, useState } from 'react';
 import { ScrollView, View, Text, StyleSheet } from 'react-native';
@@ -25,7 +25,7 @@ export default function SharedScoreboard() {
   const [legacy, setLegacy] = useState(false);
   useEffect(() => {
     let alive = true; let fetching = false; let shown = false; let older = false;
-    setLive(null); setLegacy(false);
+    setLive(null); setRound(null); setLegacy(false); setError('');
     async function refresh() {
       if (fetching || older) return;
       fetching = true;
@@ -60,24 +60,26 @@ export default function SharedScoreboard() {
     const timer = setInterval(refresh, CHAT_POLL_MS);
     return () => { alive = false; clearInterval(timer); };
   }, [token, legacy]);
-  if (live) return <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg }}><ScrollView style={styles.page} contentContainerStyle={styles.content}>
+  const ended = Boolean(round?.endedEarly || round?.completionReason === 'ended_early');
+  const recordedOnly = ended && !!round && (round.settlementPending === true || !round.players.length ||
+    round.players.some(p => !p.scores.length || p.scores.some(s => !s)) || round.games.some(g => g.pending));
+  if (live) return <GuestPage wide>
     <Head><title>Live scoreboard · SnapScore</title><meta name="referrer" content="no-referrer" /><meta name="robots" content="noindex,nofollow" /></Head>
-    <Text style={styles.note}>SNAPSCORE · live scoreboard</Text>
-    <Text testID="spectator-title" accessibilityRole="header" style={styles.title}>{live.name}</Text>
-    <Text style={styles.note}>{live.completed ? 'Round complete' : 'Round in progress · updates every 10 seconds'}</Text>
+    <Text testID="spectator-title" accessibilityRole="header" style={guestStyles.title}>{live.name}</Text>
+    <Text style={guestStyles.note}>{live.capabilities.ended_early_at ? 'Round ended' : live.completed ? 'Round complete' : 'Round in progress · updates every 10 seconds'}</Text>
     <RoundBoard snapshot={live} />
-    <Text style={[styles.note, { textAlign: 'center', marginTop: 24 }]}>Set up your own games and settle up in the SnapScore app.</Text>
-  </ScrollView></SafeScreen>;
-  return <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg }}><ScrollView style={styles.page} contentContainerStyle={styles.content}>
+    <Text style={guestStyles.nudge}>Set up your own games and settle up in the SnapScore app.</Text>
+  </GuestPage>;
+  return <GuestPage wide>
     <Head><title>Live scoreboard · SnapScore</title><meta name="referrer" content="no-referrer" /><meta name="robots" content="noindex,nofollow" /></Head>
-    <Text style={styles.title}>Live scoreboard</Text>
-    <Text style={styles.note}>Scores and chat · updates every 5 seconds</Text>
-    {!!error && <Text accessibilityRole="alert" style={styles.text}>{error}</Text>}
+    <Text accessibilityRole="header" style={guestStyles.title}>Live scoreboard</Text>
+    <Text style={guestStyles.note}>Scores and chat · updates every 5 seconds</Text>
+    {!!error && <Text accessibilityRole="alert" style={guestStyles.error}>{error}</Text>}
     {!round && !error && <Text style={styles.text}>Loading scoreboard…</Text>}
     {round && <>
-      <Text style={styles.note}>{round.completed ? 'Round complete' : 'Provisional results · round in progress'}</Text>
-      <Text style={styles.heading}>Leaderboard</Text>
-      {[...round.players].sort((a,b) => a.toPar-b.toPar).map((p,i) => <View key={i} style={styles.row}>
+      <Text style={guestStyles.note}>{ended ? 'Round ended' : round.completed ? 'Round complete' : 'Provisional results · round in progress'}</Text>
+      <Text style={styles.heading}>{recordedOnly ? 'Recorded scores' : 'Leaderboard'}</Text>
+      {[...round.players].sort((a,b) => recordedOnly ? a.displayName.localeCompare(b.displayName) : a.toPar-b.toPar).map((p,i) => <View key={i} style={styles.row}>
         <Text style={styles.text}>{p.displayName}</Text><Text style={styles.text}>{p.total} strokes · {p.toPar > 0 ? '+' : ''}{p.toPar} · thru {p.scores.filter(n=>n>0).length}</Text>
       </View>)}
       <Text style={styles.heading}>Hole by hole</Text>
@@ -85,10 +87,17 @@ export default function SharedScoreboard() {
         <View style={styles.grid}><Text style={styles.name}>Player</Text>{Array.from({length: Math.max(0,...round.players.map(p=>p.scores.length))},(_,i)=><Text key={i} style={styles.cell}>{i+1}</Text>)}</View>
         {round.players.map((p,i)=><View key={i} style={styles.grid}><Text style={styles.name}>{p.displayName}</Text>{p.scores.map((s,j)=><Text key={j} style={styles.cell}>{s || '—'}</Text>)}</View>)}
       </View></ScrollView>
-      <Text style={styles.heading}>Game results · unit summary</Text>
-      {round.games.map((g,i)=><View key={i}><Text style={styles.heading}>{g.game.replace(/_/g,' ')}</Text>{g.standings.map((s,j)=><Text key={j} style={styles.text}>{s.displayName}: {s.units > 0 ? '+' : ''}{s.units} units</Text>)}</View>)}
+      {recordedOnly ? <Text style={guestStyles.note}>Game results are unavailable because this round ended with incomplete inputs.</Text> : <Text style={styles.heading}>Game results · unit summary</Text>}
+      {!recordedOnly && round.games.map((g,i)=><View key={i}><Text style={styles.heading}>{g.game.replace(/_/g,' ')}</Text>{g.standings.map((s,j)=><Text key={j} style={styles.text}>{s.displayName}: {s.units > 0 ? '+' : ''}{s.units} units</Text>)}</View>)}
       <LiveChat key={token} token={token} />
     </>}
-  </ScrollView></SafeScreen>;
+  </GuestPage>;
 }
-const styles = StyleSheet.create({ page:{flex:1,backgroundColor:COLORS.bg},content:{padding:20,paddingTop:48,maxWidth:860,width:'100%',alignSelf:'center',gap:12},title:{fontSize:30,fontFamily:FONTS.display,color:COLORS.text},heading:{fontSize:18,fontFamily:FONTS.display,color:COLORS.primary,marginTop:14},note:{fontFamily:FONTS.regular,color:COLORS.textDim,fontSize:14},text:{fontFamily:FONTS.regular,color:COLORS.text,fontSize:16,lineHeight:26},row:{paddingVertical:12,borderBottomWidth:1,borderColor:COLORS.border},grid:{flexDirection:'row',paddingVertical:12},name:{fontFamily:FONTS.regular,color:COLORS.text,width:130},cell:{fontFamily:FONTS.score,fontVariant:['tabular-nums'],color:COLORS.text,width:38,textAlign:'center'} });
+const styles = StyleSheet.create({
+  heading: { fontSize: 23, fontFamily: FONTS.display, color: COLORS.primary, marginTop: 14 },
+  text: { fontFamily: FONTS.regular, color: COLORS.text, fontSize: 16, lineHeight: 25 },
+  row: { paddingVertical: 11, borderBottomWidth: 1, borderColor: COLORS.sheetBorder },
+  grid: { flexDirection: 'row', paddingVertical: 10, borderBottomWidth: 1, borderColor: COLORS.border },
+  name: { fontFamily: FONTS.semibold, color: COLORS.text, width: 130 },
+  cell: { fontFamily: FONTS.score, fontVariant: ['tabular-nums'], color: COLORS.text, width: 38, textAlign: 'center' },
+});

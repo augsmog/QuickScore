@@ -68,6 +68,7 @@ function loadStore() {
     'zustand': require('zustand'), 'zustand/middleware': { persist: fn => fn, createJSONStorage: () => ({}) },
     '@react-native-async-storage/async-storage': {},
     './persisted-keys': { CONTEST_STORAGE_KEY: 'test-contests', createGatedStorage: storage => storage },
+    '../services/round-lifecycle': require('../src/services/round-lifecycle.ts'),
     '../services/tournament-sync': {}, '../engine/contest-validation': require('../src/engine/contest-validation.ts'),
     '../engine/contest-results': require('../src/engine/contest-results.ts'),
   };

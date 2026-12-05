@@ -11,15 +11,35 @@ export function overlayScorecard(contest: Contest, snapshot?: SyncSnapshotV1): C
     return local.map(g => ({ ...g, players: g.players.map(p => {
       const player = remote.players.find(r => r.id === mapped('player', p.id));
       if (!player) return p;
-      const scores = [...p.scores];
+      // After a trusted early end, only accepted scores belong to the frozen record.
+      const endedAt = snapshot.capabilities?.ended_early_at;
+      const scores = endedAt ? new Array(p.scores.length).fill(0) : [...p.scores];
       for (const cell of player.cells) {
         const edit = contest.onlineEdits?.[JSON.stringify([localRound, p.id, cell.hole])];
-        if (edit) { scores[cell.hole - 1] = edit.strokes; continue; }
+        if (edit && !endedAt) { scores[cell.hole - 1] = edit.strokes; continue; }
         scores[cell.hole - 1] = cell.strokes ?? 0;
       }
       return { ...p, scores };
     }) }));
   };
-  return { ...contest, groups: groups(contest.groups, contest.id),
+  const endedAt = snapshot.capabilities?.ended_early_at;
+  if (contest.completionReason === 'ended_early' && !endedAt) return contest;
+  return { ...contest,
+    ...(snapshot.capabilities?.event_kind && contest.eventKind !== 'tournament' ? { eventKind: snapshot.capabilities.event_kind } : {}),
+    ...(endedAt ? { status: 'completed', completionReason: 'ended_early', endedAt } as const : {}),
+    groups: groups(contest.groups, contest.id),
     rounds: contest.rounds?.map(r => ({ ...r, groups: groups(r.groups, r.id) })) };
+}
+
+/** Evidence of a local-only import must not disappear when a server ledger is frozen. */
+export function hasUnconfirmedLocalStrokes(contest: Contest, snapshot: SyncSnapshotV1): boolean {
+  const round = snapshot.rounds[0];
+  if (!round || snapshot.rounds.length !== 1) return true;
+  return contest.groups.some(group => group.players.some(player => {
+    const mapped = snapshot.id_map.find(entry => entry.kind === 'player' && entry.local_id === player.id)?.server_id ?? player.id;
+    const remote = round.players.find(p => p.id === mapped);
+    if (!remote) return true;
+    return player.scores.some((strokes, i) => strokes > 0 && !remote.cells.some(cell =>
+      cell.hole === i + 1 && cell.version > 0));
+  }));
 }

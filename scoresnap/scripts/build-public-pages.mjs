@@ -35,6 +35,8 @@ function write(rel, body) {
   fs.writeFileSync(file, body.endsWith("\n") ? body : `${body}\n`);
 }
 
+// Also served by a static-only Pages upload, independent of the Expo asset manifest.
+fs.copyFileSync(path.join(root, 'assets/clubhouse/club-hole-4.webp'), path.join(site, 'clubhouse/par-four.webp'));
 write("index.html", pages.renderHomePage());
 write("support/index.html", pages.renderSupportPage());
 write("privacy/index.html", pages.renderPrivacyPage(privacyMarkdown));

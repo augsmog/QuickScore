@@ -22,7 +22,7 @@ function mount({ online = true, actor = 'review-actor', failure } = {}) {
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { View: 'View', Text: 'Text', Pressable: 'Pressable', Platform: { OS: 'web' } },
     '../stores/contest-store': {}, '../services/guest-join': {}, './theme': { COLORS: {} },
-    './LocalJoinLimitationBanner': {}, '../services/local-join-limitation': {},
+    '../services/local-join-limitation': require('./helpers/load-ts.cjs')()('src/services/local-join-limitation.ts'),
     '../config/features': { CROSS_DEVICE_SHARING_ENABLED: true },
     './compact-viewport': { isCompactViewport: () => true },
   };

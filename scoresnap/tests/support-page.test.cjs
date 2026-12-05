@@ -117,7 +117,7 @@ test("support route renders the contact email, deletion request, and no external
   const pages = load("src/web/public-pages.ts");
   const privacyMarkdown = fs.readFileSync(path.join(root, "docs/privacy-policy.md"), "utf8");
   expect(crypto.createHash("sha256").update(privacyMarkdown).digest("hex")).toBe(
-    "5389a5794af7d427bdce87ff0fa566b8c7bf518a93145df67335037a3c09645f",
+    "bc4cb34a593056960d21329e01e5ad8f768f62738a2d60b2a6812cf8a0f146e1",
   );
   expect(privacyMarkdown).toContain("Effective date: October 30, 2026");
   expect(privacyMarkdown).toContain("SnapScore is operated by John August Jones");
@@ -141,15 +141,16 @@ test("support route renders the contact email, deletion request, and no external
     expect(html).toContain("mailto:augie@autumn8.me");
     expect(html).toContain("augie@autumn8.me");
     expect(html).toContain('id="data-deletion"');
-    expect(html).toContain("does not automatically delete data stored on SnapScore's servers");
-    expect(html).toContain("To request deletion of that server data");
+    expect(html).toContain("requests server deletion before clearing local data");
+    expect(html).toContain("To request deletion of server data directly");
     expect(html).toContain('href="/privacy"');
     expect(html.toLowerCase()).not.toContain("coming soon");
     expect(html).not.toContain("johnaugustjones@gmail.com");
     expect(externalScriptTags(html)).toEqual([]);
     expect(html).not.toMatch(/\bsrc\s*=\s*["']https?:/i);
     expect(html).toContain('name="viewport" content="width=device-width, initial-scale=1"');
-    expect(html).toContain("@media (max-width: 390px)");
+    expect(html).toContain('href="/clubhouse/site.css"');
+    expect(fs.readFileSync(path.join(root, "site/clubhouse/site.css"), "utf8")).toContain("@media (max-width: 390px)");
 
     const privacy = await fetch(`http://127.0.0.1:${port}/privacy`);
     const privacyBody = await privacy.text();
@@ -158,7 +159,7 @@ test("support route renders the contact email, deletion request, and no external
     expect(privacyBody).toContain("<title>Privacy policy · SnapScore</title>");
     expect(privacyBody).toContain('id="retention-and-deletion"');
     expect(privacyBody).toContain('id="children"');
-    expect(privacyBody).toContain("It does not delete your account or data on SnapScore's servers");
+    expect(privacyBody).toContain("Local account data is cleared only after the server confirms deletion.");
     expect(privacyBody).toContain("Effective date: October 30, 2026");
     expect(privacyBody).toContain("SnapScore is operated by John August Jones");
     expect(privacyBody).toContain("To ask us to delete your account and the data stored on SnapScore's servers");

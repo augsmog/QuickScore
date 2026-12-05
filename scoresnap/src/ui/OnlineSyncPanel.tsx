@@ -68,7 +68,9 @@ export function OnlineSyncPanel({ contest }: { contest: Contest }) {
         <Text accessibilityRole="alert" style={{ color: COLORS.text }}>Round {entry.draft.round_id} · Hole {entry.draft.hole}: {entry.state === 'queued' ? 'Waiting to sync' : entry.state === 'denied' ? 'Sync denied. Draft retained.' : `Conflict · current ${entry.receipt?.strokes ?? 'clear'} · yours ${entry.draft.strokes ?? 'clear'}`}</Text>
         {entry.state === 'conflict' && <>{button('Keep current', () => resolve(entry, 'keep-current'))}{button('Use my score', () => resolve(entry, 'use-mine'))}</>}
       </View>)}
-      <TournamentCompletion id={contest.id} report={setMessage} />
+      {contest.completionReason !== 'ended_early' && <TournamentCompletion id={contest.id}
+        ordinary={contest.eventKind === 'ordinary' || (remote?.snapshot.capabilities?.event_kind === 'ordinary' && !contest.isTournament)}
+        report={setMessage} />}
       {requests.map(request => <View key={request.id}>
         <Text style={{ color: COLORS.text }}>{request.requested_name} requests a player slot</Text>
         {Array.from(new Map((remote?.snapshot.rounds.flatMap(r => r.players) ?? []).map(player => [player.id, player])).values()).map(player => <View key={player.id}>{button(`Approve as ${player.displayName}`, () => {

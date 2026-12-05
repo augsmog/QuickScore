@@ -1,4 +1,4 @@
-import { calculateContestSettlement, teamCardPlayers } from "../engine/contest-results";
+import { calculateContestSettlement, hasUnsettledRoundInputs, teamCardPlayers } from "../engine/contest-results";
 import type { Contest } from '../stores/contest-store';
 import { calcStrokePlay } from '../engine/calculators/stroke-play';
 import { calculateSettlement } from '../engine/settlement';
@@ -9,6 +9,10 @@ export const linkExpired = (expiresAt: string, now = Date.now()) => !Number.isFi
 
 export interface SharedRound {
   completed: boolean;
+  eventKind?: Contest['eventKind'];
+  completionReason?: 'ended_early';
+  settlementPending?: boolean;
+  endedEarly?: boolean;
   players: { displayName: string; scores: number[]; total: number; toPar: number }[];
   games: { game: string; pending?:boolean; standings: { displayName: string; units: number }[] }[];
 }
@@ -61,6 +65,8 @@ export function buildSnapshot(contest: Contest): SharedRound {
   const totals = calcStrokePlay(players, contest.course);
   return {
     completed: contest.status === 'completed',
+    ...(contest.eventKind ? { eventKind: contest.eventKind } : {}),
+    ...(contest.completionReason === 'ended_early' ? { endedEarly: true, completionReason: contest.completionReason, settlementPending: hasUnsettledRoundInputs(contest) } : {}),
     players: players.map(p => {
       const r = totals.find(r => r.playerId === p.id)!;
       return { displayName: p.name.trim().slice(0, 80), scores: p.scores.slice(0, contest.course.holes.length).map(n => Number.isInteger(n) && n >= 0 && n <= 99 ? n : 0), total: r.total, toPar: r.toPar };
@@ -70,4 +76,38 @@ export function buildSnapshot(contest: Contest): SharedRound {
       return { game, ...(result.pending?{pending:true}:{}), standings: players.map(p => ({ displayName: p.name.trim().slice(0, 80), units: p.name.startsWith("Team ") && contest.games.some(g=>g==="alternate_shot"||g==="chapman") ? contest.groups.flatMap(g=>g.players).filter(member=>member.team===p.team).reduce((sum,member)=>sum+(result.netByPlayer[member.name]??0),0) : result.netByPlayer[p.name] || 0 })) };
     }),
   };
+}
+
+
+/** A retried end can return a previously sealed watch card. Restore its exact scores using the watch projection's names. */
+export function applySealedWatchCard(contest: Contest, frozen: SharedRound): Contest {
+  const current = buildSnapshot({ ...contest, status: 'completed', completionReason:'ended_early' });
+  const sameScores = Array.isArray(frozen.players) && current.players.length === frozen.players.length &&
+    current.players.every((p, i) => p.displayName === frozen.players[i].displayName &&
+      JSON.stringify(p.scores) === JSON.stringify(frozen.players[i].scores));
+  if (sameScores) return { ...contest, earlySettlementPending: frozen.settlementPending === true };
+  const names = frozen.players?.map(p => p.displayName);
+  if (!Array.isArray(names) || names.length !== current.players.length || new Set(names).size !== names.length)
+    throw Error('The saved scoreboard could not be matched to this roster.');
+  const frozenScores = new Map(frozen.players.map(p => [p.displayName, p.scores]));
+  for (const p of current.players) {
+    const scores = frozenScores.get(p.displayName);
+    if (!scores || scores.length !== p.scores.length || scores.some(n => !Number.isInteger(n) || n < 0 || n > 99))
+      throw Error('The saved scoreboard could not be matched to this card.');
+  }
+  const changed = current.players.some(p => p.scores.some((n, i) => frozenScores.get(p.displayName)![i] !== n));
+  const withheld = frozen.settlementPending === true || (frozen.settlementPending !== false && changed);
+  if (!changed) return { ...contest, earlySettlementPending: withheld };
+  if (contest.gameConfig?.rulesVersion === 1 && contest.games.some(g => g === 'alternate_shot' || g === 'chapman')) {
+    const group = contest.groups[0], key = 'default/' + group.id;
+    const auxiliary = contest.auxiliaryByScope?.[key] ?? contest.auxiliaryData ?? {};
+    const teamCards = { ...auxiliary.teamCards };
+    for (const team of new Set(group.players.map(p => p.team!))) {
+      const scores = frozenScores.get(('Team ' + team).trim().slice(0,80))!;
+      scores.forEach((score, i) => { teamCards[i+1] = { ...teamCards[i+1], [team]: score }; });
+    }
+    return { ...contest, earlySettlementPending: withheld, auxiliaryByScope: { ...contest.auxiliaryByScope, [key]: { ...auxiliary, teamCards } } };
+  }
+  return { ...contest, earlySettlementPending: withheld, groups: contest.groups.map(g => ({ ...g, players: g.players.map(p =>
+    ({ ...p, scores: [...frozenScores.get(p.name.trim().slice(0,80))!] })) })) };
 }

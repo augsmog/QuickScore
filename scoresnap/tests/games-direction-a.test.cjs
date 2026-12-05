@@ -6,6 +6,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 
 function screen(contest, push) {
   const deps = {
+    '../../../src/services/round-lifecycle': { earlyEndHasUnsettledResults: contest => contest.completionReason === 'ended_early' },
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': { View: 'View', Text: 'Text', ScrollView: 'ScrollView', Pressable: 'Pressable' },
     'lucide-react-native': { Flag: 'Flag', Plus: 'Plus' },
@@ -104,3 +105,15 @@ test.each([['configured game', ['stroke_play']], ['no configured games', []]])(
     });
   }
 );
+
+
+test('a shortened round retains selected rules and hides winner, ranks and edit action', async () => {
+  await render({ ...fixture('completed'), completionReason: 'ended_early' }, root => {
+    const labels = root.findAllByType('Text').map(text);
+    expect(labels).toContain('Stroke Play');
+    expect(labels).toContain('Lowest total wins.');
+    expect(labels).not.toContain('Final');
+    expect(labels).not.toContain('T1');
+    expect(root.findAllByProps({ testID: 'games-add-game' })).toHaveLength(0);
+  });
+});

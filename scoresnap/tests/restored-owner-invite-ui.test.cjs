@@ -14,11 +14,11 @@ beforeEach(() => {
   });
 });
 afterEach(async () => { for (const root of roots.splice(0)) await act(() => root.unmount()); jest.restoreAllMocks(); });
-async function mount({ online = true, actor = 'owner', restored = true, joinCode = 'BAD234', initial, response = snapshot(), platform = 'web' } = {}) {
+async function mount({ online = true, actor = 'owner', restored = true, joinCode = 'BAD234', initial, response = snapshot(), platform = 'web', completionReason } = {}) {
   let next = response;
   const onlineStore = createStore(() => ({ events: initial ? { [id]: { membership: member, snapshot: initial } } : {} }));
   const authStore = createStore(() => ({ remoteUserId: actor }));
-  const contestStore = createStore((set) => ({ contests: [{ id, remoteRestored: restored, joinCode }], updateContest: (key, patch) => set(s => ({ contests: s.contests.map(c => c.id === key ? { ...c, ...patch } : c) })) }));
+  const contestStore = createStore((set) => ({ contests: [{ id, remoteRestored: restored, joinCode, completionReason }], updateContest: (key, patch) => set(s => ({ contests: s.contests.map(c => c.id === key ? { ...c, ...patch } : c) })) }));
   const accept = (value, membership = member) => onlineStore.setState({ events: value ? { [id]: { membership, snapshot: value } } : {} });
   const client = {
     rejoinHost: jest.fn(async () => {
@@ -126,4 +126,13 @@ test('new local online round retains enrollment control and no invite until enro
   const h = await mount({ restored: false, response: { code: '42501' } });
   expect(h.codes()).toHaveLength(0); expect(h.shares()).toHaveLength(0);
   expect(h.root.root.findAllByType('Pressable')).toHaveLength(1);
+});
+
+test.each([true, false])('an ended card without a join code stays unchanged and does not start sharing (online=%p)', async online => {
+  const h = await mount({online, restored: false, joinCode: '', completionReason: 'ended_early'});
+  expect(h.contestStore.getState().contests[0].joinCode).toBe('');
+  expect(h.codes()).toHaveLength(0);
+  expect(h.shares()).toHaveLength(0);
+  expect(h.client.rejoinHost).not.toHaveBeenCalled();
+  expect(h.enroll).not.toHaveBeenCalled();
 });

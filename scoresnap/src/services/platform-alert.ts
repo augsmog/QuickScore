@@ -26,19 +26,20 @@ export function showAlert(
   Object.assign(dialog.style, {
     width: 'min(calc(100vw - 32px), 420px)',
     maxWidth: 'calc(100vw - 32px)',
-    border: '1px solid #38516b',
-    borderRadius: '14px',
+    border: '1px solid #b5bcaa',
+    borderRadius: '12px',
+    borderTop: '3px solid #175C3A',
     padding: '22px',
-    color: '#f5f8fc',
-    background: '#10243a',
-    boxShadow: '0 16px 48px rgba(0,0,0,.42)',
-    font: '16px system-ui, sans-serif',
+    color: '#21352A',
+    background: '#FAF4E8',
+    boxShadow: '0 16px 48px rgba(20,60,46,.24)',
+    font: "16px SourceSans3_400Regular, system-ui, sans-serif",
   });
 
   const heading = document.createElement('h2');
   heading.id = titleId;
   heading.textContent = title;
-  Object.assign(heading.style, { margin: '0 0 10px', fontSize: '20px' });
+  Object.assign(heading.style, { margin: '0 0 10px', fontFamily: 'Marcellus_400Regular, Georgia, serif', fontWeight: '400', fontSize: '26px', lineHeight: '1.2' });
   dialog.appendChild(heading);
 
   if (message) {
@@ -50,7 +51,7 @@ export function showAlert(
   }
 
   const footer = document.createElement('div');
-  Object.assign(footer.style, { display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' });
+  Object.assign(footer.style, { display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap', paddingTop: '14px', borderTop: '1px solid #CBC5B6' });
   const dismiss = (button?: (typeof actions)[number]) => {
     if (dialog.open) dialog.close();
     dialog.remove();
@@ -64,10 +65,10 @@ export function showAlert(
     Object.assign(button.style, {
       minHeight: '44px',
       padding: '0 16px',
-      border: action.style === 'cancel' ? '1px solid #7890a8' : '1px solid #64a8ef',
+      border: action.style === 'cancel' ? '1px solid #8F9E88' : '1px solid transparent',
       borderRadius: '9px',
-      color: '#f5f8fc',
-      background: action.style === 'destructive' ? '#852f3c' : '#183c5e',
+      color: action.style === 'cancel' ? '#175C3A' : '#FFFFFF',
+      background: action.style === 'destructive' ? '#763F49' : action.style === 'cancel' ? 'transparent' : '#175C3A',
       font: 'inherit',
       cursor: 'pointer',
     });

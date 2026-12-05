@@ -1,6 +1,7 @@
 import type { Contest } from '../stores/contest-store';
 import { AuxiliaryData, GameType, SettlementSummary } from './types';
 import { calculateSettlement } from './settlement';
+import { ACTUAL_INPUT_GAMES, actualInputLedger } from './actual-inputs';
 import { calcMatchPlay } from './calculators/match-play';
 import { calcScopedSkins } from './calculators/skins';
 import { calcStableford } from './calculators/stableford';
@@ -11,8 +12,39 @@ export function scopedAuxiliary(contest:Contest,groupId:string,roundId?:string):
   if (scoped) return scoped;
   return !contest.isTournament && contest.groups.length===1 ? contest.auxiliaryData??{} : {};
 }
+/** A shortened card may settle only when the ordinary full-card rules are satisfied. */
+export function hasUnsettledRoundInputs(contest: Contest): boolean {
+  if (contest.completionReason === 'ended_early' && contest.earlySettlementPending) return true;
+  const rounds = contest.isTournament && contest.rounds?.length ? contest.rounds : [{ groups: contest.groups, course: contest.course }];
+  const teamCard = contest.gameConfig?.rulesVersion === 1 && contest.games.some(game => game === 'alternate_shot' || game === 'chapman');
+  try {
+    for (const round of rounds) {
+      const course = round.course ?? contest.course;
+      if (!course?.holes.length || !round.groups.length) return true;
+      for (const group of round.groups) {
+        if (!group.players.length) return true;
+        if (!teamCard && group.players.some(player => course.holes.some((_, index) =>
+          !Number.isInteger(player.scores[index]) || player.scores[index] <= 0))) return true;
+        if (contest.gameConfig?.rulesVersion !== 1 && contest.games.some(game => ACTUAL_INPUT_GAMES.includes(game) &&
+          actualInputLedger(game, group.players, course, contest.auxiliaryData, contest.gameConfig).pending)) return true;
+      }
+    }
+    return calculateStoredSettlement(contest, contest.games, contest.betUnit).pending === true;
+  } catch {
+    // Invalid historical inputs are still preserved on an ended card, with no certified result.
+    return true;
+  }
+}
+
+export function calculateContestSettlement(contest: Contest, games: GameType[] = contest.games, bet = contest.betUnit): SettlementSummary {
+  if (contest.completionReason === 'ended_early' && hasUnsettledRoundInputs(contest)) {
+    return { transactions: [], netByPlayer: Object.fromEntries(contest.groups.flatMap(g => g.players).map(p => [p.name, 0])), pending: true };
+  }
+  return calculateStoredSettlement(contest, games, bet);
+}
+
 /** Settle constituent rounds with their own courses/events; never sum unrelated hole cards. */
-export function calculateContestSettlement(contest:Contest,games:GameType[]=contest.games,bet=contest.betUnit):SettlementSummary {
+function calculateStoredSettlement(contest:Contest,games:GameType[],bet:number):SettlementSummary {
   if(contest.gameConfig?.rulesVersion!==1) return calculateSettlement(contest.groups.flatMap(g=>g.players),contest.course,games,bet,contest.auxiliaryData,contest.gameConfig,contest.groups);
   const rounds=contest.isTournament && contest.rounds?.length?contest.rounds:[{id:undefined,course:contest.course,groups:contest.groups}];
   const results=rounds.map(round=>{
