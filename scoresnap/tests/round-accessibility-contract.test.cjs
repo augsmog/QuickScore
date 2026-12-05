@@ -33,7 +33,13 @@ test('round controls publish the same semantics in their React Native components
   const tabs = read('app/contest/[id]/_layout.tsx');
   const invite = read('src/ui/ContestJoinCode.tsx');
 
-  expect(scorecard).toMatch(/testID=\{`score-par-\$\{player\.name\}`\}[\s\S]{0,180}accessibilityRole="button"[\s\S]{0,120}accessibilityLabel=\{`Set \$\{player\.name\} score to par`\}/);
+  const center = scorecard.slice(scorecard.indexOf('testID={`score-par-'), scorecard.indexOf('testID={`score-plus-'));
+  expect(center).toContain('accessibilityRole="button"');
+  expect(center).toContain('hasScore ? `${player.name}, hole ${holeNumber}, ${score} strokes` : `Set ${player.name} score to par`');
+  expect(center).toContain('if (!hasScore) setToPar(player.id)');
+  expect(center).toContain('onLongPress={() => clearScore(player.id)}');
+  expect(center).toContain('label:"Clear score"');
+  expect(center).toContain('e.key === "Delete"');
   expect(tabs).toMatch(/accessibilityRole="tab"[\s\S]{0,100}accessibilityLabel=\{tab\.label\}[\s\S]{0,140}accessibilityState=\{\{ selected: activeTab === tab\.key \}\}[\s\S]{0,100}aria-selected=\{activeTab === tab\.key\}/);
   expect(invite).toMatch(/<Pressable accessibilityRole="button" accessibilityLabel="Invite players" onPress=\{share\}/);
 });

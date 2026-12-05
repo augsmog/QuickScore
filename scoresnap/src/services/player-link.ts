@@ -1,4 +1,4 @@
-import type { SyncSnapshotV1 } from '../../../docs/xdevice/sync-contract-v1';
+import type { SyncSnapshotV1, SpectatorBoardV1 } from '../../../docs/xdevice/sync-contract-v1';
 import { calculateContestSettlement } from '../engine/contest-results';
 import { restoreOwnerContest } from './restore-owner-contest';
 import { netPayments } from './net-payments';
@@ -65,7 +65,7 @@ export function playerLinkApi(rpc: Rpc) {
     create: (contestId: string): Promise<string> => call('create_player_link', { contest_id: contestId }),
     revoke: (contestId: string) => call('revoke_player_links', { contest_id: contestId }),
     /** Spectator link: the live round, read-only. Needs no session. */
-    async board(token: string): Promise<SyncSnapshotV1> {
+    async board(token: string): Promise<SpectatorBoardV1> {
       if (!validPlayerToken(token)) throw Error(playerLinkMessage({ message: 'INVALID_LINK' }));
       return call('spectator_board', { p_token: token });
     },
@@ -128,7 +128,7 @@ export function nextHole(card: { round: Round; players: Round['players'] }): num
 
 export interface BoardRow { id: string; name: string; strokes: number; toPar: number; thru: number }
 /** Everyone in the round, best score to par first; players with no score yet go last. */
-export function leaderboard(snapshot: SyncSnapshotV1): BoardRow[] {
+export function leaderboard(snapshot: SyncSnapshotV1 | SpectatorBoardV1): BoardRow[] {
   const rows = new Map<string, BoardRow>();
   for (const round of snapshot.rounds) for (const player of round.players) {
     const row = rows.get(player.id) ?? { id: player.id, name: player.displayName, strokes: 0, toPar: 0, thru: 0 };
@@ -143,7 +143,7 @@ export function leaderboard(snapshot: SyncSnapshotV1): BoardRow[] {
 
 export interface Money { pending: boolean; net: { name: string; amount: number }[]; payments: { from: string; to: string; amount: number }[] }
 /** Standings and who owes whom, from the same engine the app settles with. One line per pair of players. */
-export function money(snapshot: SyncSnapshotV1): Money {
+export function money(snapshot: SyncSnapshotV1 | SpectatorBoardV1): Money {
   if (!snapshot.games?.length) return { pending: false, net: [], payments: [] };
   const result = calculateContestSettlement(restoreOwnerContest(snapshot));
   const net = Object.entries(result.netByPlayer).map(([name, amount]) => ({ name, amount })).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));

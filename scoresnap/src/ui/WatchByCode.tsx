@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Head from 'expo-router/head';
 import { supabase } from '../db/supabase';
-import { client, onlineEnabled, refreshOnline, remoteIdentity, watchOnline } from '../services/cross-device';
+import { client, onlineEnabled, remoteIdentity, watchOnline } from '../services/cross-device';
 import { guestSessionMessage, playerLinkApi } from '../services/player-link';
 import { useOnlineStore } from '../stores/online-store';
 import { RoundBoard } from './RoundBoard';
-import { SafeScreen } from './SafeScreen';
+import { GuestPage, guestStyles } from './GuestPage';
 import { COLORS, FONTS } from './theme';
 
 const api = playerLinkApi((name, args) => supabase.rpc(name, args) as unknown as Promise<{ data: any; error: any }>);
@@ -38,44 +38,37 @@ export function WatchByCode({ initialCode }: { initialCode: string }) {
   useEffect(() => {
     if (!contestId) return;
     let stop: (() => void) | undefined;
-    const refresh = async () => { await refreshOnline(); return useOnlineStore.getState().events[contestId]?.snapshot ?? null; };
+    const refresh = () => client.rejoin(contestId);
     const change = (state: string) => { stop?.(); stop = undefined; if (state === 'active') stop = watchOnline(contestId, refresh, () => {}); };
     change(AppState.currentState ?? 'active');
     const sub = AppState.addEventListener('change', change);
     return () => { sub.remove(); stop?.(); };
   }, [contestId]);
 
-  return <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg }}><ScrollView contentContainerStyle={styles.content}>
+  return <GuestPage>
     <Head><title>Join a round · SnapScore</title><meta name="referrer" content="no-referrer" /><meta name="robots" content="noindex,nofollow" /></Head>
-    <Text style={styles.brand}>SNAPSCORE</Text>
     {!event && <>
-      <Text accessibilityRole="header" style={styles.title}>Join a round</Text>
-      <Text style={styles.note}>Enter the code from the organizer to follow the round live. To keep score, ask the organizer for a player link.</Text>
+      <Text accessibilityRole="header" style={guestStyles.title}>Join a round</Text>
+      <Text style={guestStyles.note}>Enter the code from the organizer to follow the round live. To keep score, ask the organizer for a player link.</Text>
+      <Text style={styles.fieldLabel}>Round code</Text>
       <TextInput testID="watch-code" accessibilityLabel="Round code" placeholder="Code" placeholderTextColor={COLORS.textDim} value={code} onChangeText={setCode}
         autoCapitalize="characters" autoCorrect={false} maxLength={12} style={styles.input} onSubmitEditing={() => void watch(code)} />
-      <Pressable testID="watch-go" accessibilityRole="button" disabled={busy || !code.trim()} onPress={() => void watch(code)} style={[styles.button, (busy || !code.trim()) && { opacity: 0.5 }]}>
-        <Text style={styles.buttonText}>{busy ? 'Opening…' : 'Watch the round'}</Text>
+      <Pressable testID="watch-go" accessibilityRole="button" disabled={busy || !code.trim()} onPress={() => void watch(code)} style={[guestStyles.button, (busy || !code.trim()) && { opacity: 0.5 }]}>
+        <Text style={guestStyles.buttonText}>{busy ? 'Opening…' : 'Watch the round'}</Text>
       </Pressable>
-      {!!error && <Text testID="watch-error" accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      {!!contestId && !error && <Text style={styles.note}>Opening the round…</Text>}
+      {!!error && <Text testID="watch-error" accessibilityRole="alert" style={guestStyles.error}>{error}</Text>}
+      {!!contestId && !error && <Text style={guestStyles.note}>Opening the round…</Text>}
     </>}
     {event && <>
-      <Text testID="watch-title" accessibilityRole="header" style={styles.title}>{event.snapshot.name}</Text>
-      <Text style={styles.note}>{event.snapshot.completed ? 'Round complete' : 'Round in progress · you are watching'}</Text>
+      <Text testID="watch-title" accessibilityRole="header" style={guestStyles.title}>{event.snapshot.name}</Text>
+      <Text style={guestStyles.note}>{event.snapshot.capabilities.ended_early_at ? 'Round ended' : event.snapshot.completed ? 'Round complete' : 'Round in progress · you are watching'}</Text>
       <RoundBoard snapshot={event.snapshot} />
     </>}
-    <Text style={styles.nudge}>Set up your own games and settle up in the SnapScore app.</Text>
-  </ScrollView></SafeScreen>;
+    <Text style={guestStyles.nudge}>Set up your own games and settle up in the SnapScore app.</Text>
+  </GuestPage>;
 }
 
 const styles = StyleSheet.create({
-  content: { padding: 20, paddingTop: 28, paddingBottom: 48, maxWidth: 560, width: '100%', alignSelf: 'center', gap: 14 },
-  brand: { fontFamily: FONTS.displaySC, fontSize: 14, letterSpacing: 3, color: COLORS.primary },
-  title: { fontFamily: FONTS.display, fontSize: 30, lineHeight: 36, color: COLORS.text },
-  note: { fontFamily: FONTS.regular, fontSize: 16, lineHeight: 24, color: COLORS.textDim },
-  input: { fontFamily: FONTS.score, fontSize: 24, letterSpacing: 4, color: COLORS.text, backgroundColor: COLORS.surface, borderRadius: 16, borderWidth: 1, borderColor: COLORS.surfaceHigh, paddingHorizontal: 18, minHeight: 60 },
-  button: { minHeight: 52, alignItems: 'center', justifyContent: 'center', borderRadius: 16, backgroundColor: COLORS.primary },
-  buttonText: { fontFamily: FONTS.semibold, fontSize: 17, color: COLORS.onPrimary },
-  error: { fontFamily: FONTS.semibold, fontSize: 16, lineHeight: 24, color: COLORS.error },
-  nudge: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 22, color: COLORS.textDim, textAlign: 'center', marginTop: 24 },
+  fieldLabel: { fontFamily: FONTS.semibold, color: COLORS.text, fontSize: 17, marginBottom: -10 },
+  input: { fontFamily: FONTS.score, fontSize: 24, letterSpacing: 4, color: COLORS.text, backgroundColor: COLORS.surface, borderRadius: 8, borderWidth: 1, borderColor: COLORS.textDim, paddingHorizontal: 18, minHeight: 60 },
 });

@@ -5,7 +5,7 @@ import { readFile, writeFile, chmod } from 'node:fs/promises';
 import { createClient } from '@supabase/supabase-js';
 import { disposableURL, validateFixture } from './contract.mjs';
 import * as enrollmentModule from '../../src/services/online-enrollment';
-const { enrollNewRound } = (enrollmentModule as any).default ?? enrollmentModule;
+const { enrollNewRound }: typeof enrollmentModule = (enrollmentModule as any).default ?? enrollmentModule;
 const status=JSON.parse(await readFile(process.env.INVITE_STATUS!, 'utf8'));
 const api=disposableURL(status.API_URL);
 const auth=createClient(api,status.ANON_KEY,{auth:{persistSession:false,autoRefreshToken:false}});

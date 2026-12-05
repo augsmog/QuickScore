@@ -7,16 +7,16 @@
  * exception, so a screen can show the reason and keep the user's review draft on failure.
  */
 import type { PartialImportCell } from "./partial-import";
-import type { PartialImportSession, PartialImportSessionContext } from "./partial-import-session";
+import type { PartialImportSession, PartialImportSessionContext, PartialImportSessionState } from "./partial-import-session";
 
 /** The single store action this binder needs (matches `useContestStore.getState()`). */
-export interface PartialImportStoreAction {
+export interface PartialImportStoreAction<Result extends void | Promise<void> = void | Promise<void>> {
   applyReviewedPartialImport: (
     contestId: string,
     roundId: string | null,
     groupId: string,
     patch: readonly PartialImportCell[]
-  ) => void;
+  ) => Result;
 }
 
 export type PartialImportConfirmOutcome =
@@ -32,28 +32,33 @@ export type PartialImportConfirmOutcome =
  * draft cannot be retried as-is: the result says `needsReReview`, and a fresh
  * `beginReview`/`completeReview` gives the user a new draft to confirm.
  */
+export function confirmPartialImportToStore<Result extends void | Promise<void>>(
+  session: PartialImportSession, accountId: string, context: PartialImportSessionContext, store: PartialImportStoreAction<Result>
+): Result extends Promise<void> ? PartialImportConfirmOutcome | Promise<PartialImportConfirmOutcome> : PartialImportConfirmOutcome;
 export function confirmPartialImportToStore(
   session: PartialImportSession,
   accountId: string,
   context: PartialImportSessionContext,
   store: PartialImportStoreAction
-): PartialImportConfirmOutcome {
-  let storeError: string | null = null;
+): PartialImportConfirmOutcome | Promise<PartialImportConfirmOutcome> {
+  let attemptedWrite = false;
+  const failure = (error: unknown): PartialImportConfirmOutcome => {
+    const message = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: message, needsReReview: attemptedWrite || /stale|re-run review/i.test(message) };
+  };
+  const outcome = (state: PartialImportSessionState): PartialImportConfirmOutcome =>
+    state.status === "confirmed" && state.context.accountId === accountId && state.context.contestId === context.contestId &&
+      state.context.roundId === context.roundId && state.context.groupId === context.groupId
+      ? { ok: true, patch: state.patch }
+      : { ok: false, error: "This review was already tried and not saved; review the card again", needsReReview: true };
   try {
     const state = session.confirm(accountId, context, (patch) => {
-      try {
-        store.applyReviewedPartialImport(context.contestId, context.roundId, context.groupId, patch);
-      } catch (error) {
-        storeError = error instanceof Error ? error.message : String(error);
-        throw error;
-      }
+      attemptedWrite = true;
+      return store.applyReviewedPartialImport(context.contestId, context.roundId, context.groupId, patch);
     });
-    if (state.status === "confirmed") return { ok: true, patch: state.patch };
-    return { ok: false, error: "This review was already tried and not saved; review the card again", needsReReview: true };
+    return state instanceof Promise ? state.then(outcome, failure) : outcome(state);
   } catch (error) {
-    if (storeError !== null) return { ok: false, error: storeError, needsReReview: true };
-    const message = error instanceof Error ? error.message : String(error);
-    return { ok: false, error: message, needsReReview: /stale|re-run review/i.test(message) };
+    return failure(error);
   }
 }
 

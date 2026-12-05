@@ -48,8 +48,8 @@ function computeRealStats(contests: Contest[], account?: { id: string; name?: st
     const player = yourPlayer(contest);
     if (!player) continue;
     const playedHoles = player.scores.filter((s) => s > 0);
-    if (playedHoles.length >= 9) {
-      // Only count rounds with at least 9 holes scored
+    if (playedHoles.length >= 9 && (contest.completionReason !== "ended_early" || playedHoles.length === contest.course.holes.length)) {
+      // A shortened round cannot serve as a full-course scoring average.
       const total = player.scores.reduce((a, s) => a + s, 0);
       roundScores.push({ total, coursePar, courseName: contest.course.name, date: contest.createdAt });
     }
@@ -200,7 +200,7 @@ export default function ProfileScreen() {
             <Text style={{ fontFamily: FONTS.score, fontVariant: ['tabular-nums'], fontSize: 48, color: COLORS.text }}>{hasData ? stats.scoringAvg.toFixed(1) : "—"}</Text>
             <Text style={{ fontFamily: FONTS.regular, fontSize: 15, color: COLORS.textDim }}>Scoring average</Text>
           </View>
-          <View style={{ flexDirection: "row", borderWidth: 1, borderColor: COLORS.outline, borderRadius: RADII.md, paddingVertical: 16 }}>
+          <View style={{ flexDirection: "row", borderTopWidth: 1, borderBottomWidth: 1, borderColor: COLORS.outline, paddingVertical: 14 }}>
             {[
               { label: "Avg vs par", value: hasData ? `${stats.avgVsPar >= 0 ? "+" : "−"}${Math.abs(stats.avgVsPar).toFixed(1)}` : "—" },
               { label: "Best round", value: hasData ? String(stats.bestRound) : "—" },

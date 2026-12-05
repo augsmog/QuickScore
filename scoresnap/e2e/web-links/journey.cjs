@@ -31,7 +31,7 @@ function resolve(url) {
   for (const [from, to, code] of rules) if (code === '200' && clean.startsWith(from.replace('*', ''))) return resolve(to);
   return null;
 }
-const web = http.createServer((q, s) => { const f = resolve(q.url); if (!f) { s.statusCode = 404; return s.end('not found'); } s.setHeader('content-type', ({ '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' })[path.extname(f)] || 'application/octet-stream'); fs.createReadStream(f).pipe(s); }).listen(54400);
+const web = http.createServer((q, s) => { const f = resolve(q.url); if (!f) { s.statusCode = 404; return s.end('not found'); } s.setHeader('content-type', ({ '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' })[path.extname(f)] || 'application/octet-stream'); fs.createReadStream(f).pipe(s); }).listen(54400, '127.0.0.1');
 const steps = [];
 const step = (name, ok, detail = '') => { steps.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  — ' + detail : ''}`); if (!ok) throw Error(name + ' ' + detail); };
 const asAdmin = sql => execFileSync(PSQL[0], [...PSQL.slice(1), '-X', '-q', '-At', '-v', 'ON_ERROR_STOP=1'], { encoding: 'utf8', input: sql }).trim();
@@ -221,6 +221,10 @@ const text = async (page, id) => (await page.getByTestId(id).first().innerText()
     step('after the organizer ends the links, B is told so', true, await text(B.page, 'guest-error'));
     await B.page.screenshot({ path: path.join(OUT, 'web-links-4-ended.png') });
     step('scores entered on the web stay after access ends', cells().includes('Chris:4 Dave:5'), cells());
+    await require('./resumed-sessions.cjs')({ browser, view: VIEW, asAdmin, asHost, step });
+    if (process.env.RELEASE_ROUND_SIM === '1') {
+      await require('./four-hour-round.cjs')({ browser, view: VIEW, asAdmin, asHost, step, out: OUT });
+    }
     step(`at ${WIDTH}x${HEIGHT} nothing is cut off sideways on any guest page`, fits.every(f => f.over === 0), fits.map(f => `${f.name}: ${f.over}px over`).join(' | '));
     step(`at ${WIDTH}x${HEIGHT} every button is at least 44 across`, fits.every(f => !f.small || f.small.size >= 44), fits.map(f => `${f.name}: smallest ${f.small ? f.small.size + ' ("' + f.small.what + '")' : 'none'}`).join(' | '));
     step('guest pages load nothing from outside: no payment scripts, no analytics', outside.size === 0, [...outside].join(' | '));

@@ -44,6 +44,18 @@ export default function TournamentRoundsScreen() {
     return null;
   }
 
+  if (contest.completionReason === "ended_early") {
+    return <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg, padding: 24, justifyContent: "center", gap: 15 }}>
+      <Text accessibilityRole="header" style={{ fontFamily: FONTS.headline, fontSize: 27, color: COLORS.text }}>Round ended</Text>
+      <Text style={{ fontFamily: FONTS.regular, fontSize: 16, color: COLORS.textDim }}>The recorded scorecard is read-only.</Text>
+      <AnimatedPressable testID="round-child-back" accessibilityRole="button" accessibilityLabel="Back to contest"
+        onPress={() => router.replace(contestBackHref(id!, from) as any)}
+        style={{ minHeight: 48, paddingHorizontal: 18, alignSelf: "flex-start", justifyContent: "center", borderRadius: 8, backgroundColor: COLORS.primary }}>
+        <Text style={{ fontFamily: FONTS.semibold, color: COLORS.onPrimary }}>Back to contest</Text>
+      </AnimatedPressable>
+    </SafeScreen>;
+  }
+
   // Convert to tournament if not already (only where tournament controls are available)
   if (!contest.isTournament) {
     if (!tournamentControlsEnabled(tier)) return <Redirect href={`/contest/${id}`} />;
@@ -274,45 +286,16 @@ export default function TournamentRoundsScreen() {
       style={{ flex: 1, backgroundColor: COLORS.bg }}
       edges={["top", "bottom"]}
     >
-      {/* Header */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          paddingHorizontal: 20,
-          paddingVertical: 14,
-          borderBottomWidth: 1,
-          borderBottomColor: COLORS.border,
-        }}
-      >
-        <AnimatedPressable
-          testID="round-child-back"
-          onPress={() => router.replace(contestBackHref(id!, from) as any)}
-          style={{
-            padding: 6,
-            borderRadius: RADII.sm,
-            backgroundColor: COLORS.card,
-            borderColor: COLORS.border,
-            borderWidth: 1,
-          }}
-        >
-          <X size={20} color={COLORS.textDim} />
-        </AnimatedPressable>
-        <Text
-          style={{
-            flex: 1,
-            textAlign: "center",
-            color: COLORS.text,
-            fontSize: 17,
-            fontWeight: "700",
-          }}
-        >
-          Tournament Rounds
-        </Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <View style={{ backgroundColor: COLORS.pine, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: 5, gap: 10 }}>
+          <AnimatedPressable testID="round-child-back" accessibilityRole="button" accessibilityLabel="Back to contest"
+            onPress={() => router.replace(contestBackHref(id!, from) as any)}
+            style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}>
+            <X size={22} color={COLORS.bg} />
+          </AnimatedPressable>
+          <Text accessibilityRole="header" style={{ flex: 1, color: COLORS.bg, fontFamily: FONTS.headline, fontSize: 23 }}>Tournament Rounds</Text>
+        </View>
 
-      <ScrollView
+        <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ padding: 20, paddingBottom: 120 }}
       >

@@ -96,11 +96,14 @@ test('Gross/Net toggle inside the FlashList header still re-ranks the virtualize
   });
 
   const deps = {
+    '../../../src/services/round-lifecycle': { earlyEndHasUnsettledResults: contest => contest.completionReason === 'ended_early' },
+    '../../../src/ui/ClubhouseHoleHeader': { ClubhouseHoleHeader: () => null },
+    '../../../src/ui/EndRoundAction': { EndRoundAction: () => null },
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': rn,
     'expo-router': { useLocalSearchParams: () => ({ id: contest.id }) },
-    'lucide-react-native': { Flag: 'Flag' },
+    'lucide-react-native': { Flag: 'Flag', Search: 'Search' },
     '../../../src/ui/theme': theme,
     '../../../src/stores/online-store': { useOnlineStore: (select) => select({ events: {} }) },
     '../../../src/stores/contest-store': {

@@ -20,7 +20,8 @@ const text = n => n == null ? '' : typeof n !== 'object' ? String(n) : Array.isA
 const find = (tree,id) => nodes(tree).find(n=>n.props?.testID===id);
 function render(contest,tier='pro') {
   const deps = {react:{useState:v=>[v,()=>{}],useRef:v=>({current:v}),useEffect:()=>{}},'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':{View:'View',Text:'Text',ScrollView:'ScrollView',Pressable:'Pressable',Share:{}},'expo-router':{useRouter:()=>({}),useLocalSearchParams:()=>({id:'c'})},'lucide-react-native':{},'expo-haptics':{}};
-  const extras = {'services/purchases':{},'services/paywall-plans':{},'services/scorecard-pdf-font':{},'services/scorecard-pdf':{},'services/share-scorecard-pdf':{}, 'services/live-share-url-state': { liveShareScope: (actor, id) => JSON.stringify([actor, id]), useLiveShareUrl: () => undefined },'services/analytics':{webAnalytics:{capture:jest.fn(async()=>undefined)}},'engine/contest-results':engine,'engine/calculators/skins':load('src/engine/calculators/skins.ts'),'stores/scan-store':{useScanStore:f=>f({tier})},'stores/contest-store':{useContestStore:f=>f({contests:[contest]})},'services/entitlements':{canSeeSettlement:t=>t!=='free'},'ui/recap/RecapCard':{},'ui/share/PayUpTicket':{TicketShareSource:'TicketShareSource'},'ui/share/pay-up-ticket-model':{buildTicketModel:()=>null},'services/share-pay-up-ticket':{sharePayUpTicket:async()=>false},'ui/recap/model':{buildRecapModel:()=>({})},'ui/LiveShare':{},'ui/copy':{settlementLeader:n=>n},'ui/paywall-copy':{PAYWALL_COPY:{}},'ui/theme':{COLORS:{},FONTS:{},TYPOGRAPHY:{},RADII:{}}};
+  const extras = {
+    'services/round-lifecycle': load('src/services/round-lifecycle.ts'),'services/purchases':{},'services/paywall-plans':{},'services/scorecard-pdf-font':{},'services/scorecard-pdf':{},'services/share-scorecard-pdf':{}, 'services/live-share-url-state': { liveShareScope: (actor, id) => JSON.stringify([actor, id]), useLiveShareUrl: () => undefined },'services/analytics':{webAnalytics:{capture:jest.fn(async()=>undefined)}},'engine/contest-results':engine,'engine/calculators/skins':load('src/engine/calculators/skins.ts'),'stores/scan-store':{useScanStore:f=>f({tier})},'stores/contest-store':{useContestStore:f=>f({contests:[contest]})},'services/entitlements':{canSeeSettlement:t=>t!=='free'},'ui/recap/RecapCard':{},'ui/share/PayUpTicket':{TicketShareSource:'TicketShareSource'},'ui/share/pay-up-ticket-model':{buildTicketModel:()=>null},'services/share-pay-up-ticket':{sharePayUpTicket:async()=>false},'ui/recap/model':{buildRecapModel:()=>({})},'ui/LiveShare':{},'ui/copy':{settlementLeader:n=>n},'ui/paywall-copy':{PAYWALL_COPY:{}},'ui/theme':{COLORS:{},FONTS:{},TYPOGRAPHY:{},RADII:{}}};
   for (const [key,value] of Object.entries(extras)) deps['../../../src/'+key]=value;
   deps['../../../src/stores/auth-store'] = { useAuthStore: f => f({ user: { id: 'account-a' }, isAnonymous: false, isInitialized: true, isLoading: false }) };
   deps.zustand = { useStore: (store, selector) => selector(store.getState()) };
@@ -126,4 +127,25 @@ test('constituent-only tied/pending players remain visible; legacy does not impo
  let tree=verifyRows(c);expect(row(tree,0,'xA')).toBe('xAEven');expect(row(tree,0,'xB')).toBe('xBEven');
  c.rounds[0].groups[0].players[0].scores[0]=0;tree=verifyRows(c);expect(row(tree,0,'xA')).toBe('xAPending');expect(row(tree,0,'A')).toBe('APending');
  c.gameConfig={};tree=verifyRows(c);expect(find(tree,'settlement-game-0-player-xA')).toBeUndefined();
+});
+
+
+test.each(['pro', 'free'])('an early end suppresses payouts and the upgrade preview for %s viewers', tier => {
+  const contest = { ...fixture(), completionReason: 'ended_early' };
+  contest.groups[0].players[0].scores[1] = 0;
+  const tree = render(contest, tier);
+  expect(find(tree, 'settlement-ended-partial')).toBeDefined();
+  expect(text(tree)).toContain('No settlement amount is available.');
+  expect(text(tree)).not.toContain('$');
+  expect(find(tree, 'settle-free')).toBeUndefined();
+  expect(find(tree, 'settlement-game-0')).toBeUndefined();
+  expect(find(tree, 'settlement-player-A')).toBeUndefined();
+});
+
+
+test('a complete early-ended scorecard keeps its fully resolved settlement', () => {
+  const contest = { ...fixture(), completionReason: 'ended_early' };
+  const tree = verifyRows(contest);
+  expect(find(tree, 'settlement-ended-partial')).toBeUndefined();
+  expect(find(tree, 'settlement-player-A')).toBeDefined();
 });

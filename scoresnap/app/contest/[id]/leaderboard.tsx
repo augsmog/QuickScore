@@ -1,5 +1,8 @@
 import { teamCardPlayers, liveRoundCourse } from "../../../src/engine/contest-results";
-import { Flag } from "lucide-react-native";
+import { ClubhouseHoleHeader } from "../../../src/ui/ClubhouseHoleHeader";
+import { EndRoundAction } from "../../../src/ui/EndRoundAction";
+import { earlyEndHasUnsettledResults } from "../../../src/services/round-lifecycle";
+import { Flag, Search } from "lucide-react-native";
 import { useState } from "react";
 import { View, Text, ScrollView, TextInput } from "react-native";
 import { useLocalSearchParams } from "expo-router";
@@ -54,21 +57,136 @@ export default function LeaderboardScreen() {
     p.scores.some((s) => s > 0)
   );
 
-  if (!hasScores) {
+  const endedWithoutResult = earlyEndHasUnsettledResults(contest);
+  const plate = <ClubhouseHoleHeader contest={contest} title="Leaderboard" />;
+  if (!hasScores && !endedWithoutResult) {
     return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32, backgroundColor: COLORS.bg }}>
-        <Flag size={40} color={COLORS.textDim} style={{ marginBottom: 16 }} />
+      <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+        {plate}
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 }}>
+          <Flag size={40} color={COLORS.textDim} style={{ marginBottom: 16 }} />
         <Text style={{ fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.textDim, textAlign: "center" }}>
           No scores yet
         </Text>
         <Text style={{ fontFamily: FONTS.regular, fontSize: 14, color: COLORS.textDim, textAlign: "center", marginTop: 8 }}>
           Enter scores on the Scorecard tab or scan a scorecard to get started.
         </Text>
+        <EndRoundAction contest={contest} />
+        </View>
       </View>
     );
   }
 
   const leaderboardCourse = scoreView === "daily" ? liveRoundCourse(contest) : contest.course;
+  // Only approved membership identifies the viewer; hosts and fixture You rows
+  // cannot supply a group. Re-evaluate every render so revocation clears filtering.
+  const viewerPlayerId = membership?.status === "approved" ? membership.player_id : null;
+  const viewerGroupId = viewerPlayerId
+    ? contest.groups.find((group) => group.players.some((player) => player.id === viewerPlayerId))?.id
+    : undefined;
+  const groupFilterActive = myGroupOnly && viewerGroupId !== undefined;
+
+  const playerSearch = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 12, paddingHorizontal: 12,
+      minHeight: 44, borderWidth: 1, borderColor: COLORS.sheetBorder, borderRadius: RADII.sm, backgroundColor: COLORS.surfaceLow }}>
+      <Search size={18} color={COLORS.textDim} accessible={false} />
+      <TextInput
+        testID="leaderboard-search"
+        accessibilityLabel="Search players"
+        placeholder="Search players"
+        placeholderTextColor={COLORS.textDim}
+        value={playerQuery}
+        onChangeText={setPlayerQuery}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={{
+          fontFamily: FONTS.regular,
+          fontSize: 15,
+          color: COLORS.text,
+          flex: 1,
+          minWidth: 0,
+          paddingHorizontal: 0,
+          paddingVertical: 8,
+          minHeight: 44,
+        }}
+      />
+    </View>
+  );
+
+  const myGroupControl = (
+    <View style={{ marginBottom: 6, gap: 8, flexDirection: "row", alignItems: "center" }}>
+      <AnimatedPressable
+        testID="leaderboard-my-group"
+        accessibilityRole="switch"
+        accessibilityLabel="My group"
+        accessibilityState={{ checked: groupFilterActive, disabled: viewerGroupId === undefined }}
+        aria-checked={groupFilterActive}
+        disabled={viewerGroupId === undefined}
+        onPress={() => { if (viewerGroupId !== undefined) setMyGroupOnly((active) => !active); }}
+        style={{
+          alignSelf: "flex-start", minHeight: 44, justifyContent: "center",
+          paddingHorizontal: groupFilterActive ? 12 : 0, borderRadius: 5,
+          backgroundColor: groupFilterActive ? COLORS.primary : "transparent",
+        }}
+      >
+        <Text style={{ fontFamily: FONTS.semibold, fontSize: 14, color: groupFilterActive ? COLORS.onPrimary : COLORS.text }}>
+          My group
+        </Text>
+      </AnimatedPressable>
+      {viewerGroupId === undefined && (
+        <Text testID="leaderboard-my-group-empty" style={{ fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textDim }}>
+          No group assigned
+        </Text>
+      )}
+    </View>
+  );
+
+  if (endedWithoutResult) {
+    const needle = playerQuery.trim().toLowerCase();
+    const group = groupFilterActive ? contest.groups.find(g => g.id === viewerGroupId) : undefined;
+    const visiblePlayerIds = group ? new Set(group.players.map(p => p.id)) : undefined;
+    const sharedCards = contest.gameConfig?.rulesVersion === 1 && contest.games.some(game => game === "alternate_shot" || game === "chapman");
+    const displayed = allPlayers.filter(player => player.name.toLowerCase().includes(needle) &&
+      (!group || (sharedCards ? player.id.startsWith(`${group.id}/`) : visiblePlayerIds?.has(player.id))));
+    return <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      {plate}
+      <ScrollView testID="round-recorded-results" contentContainerStyle={{ padding: 20 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, flexShrink: 1, color: COLORS.text }}>Round results</Text>
+          <EndRoundAction contest={contest} />
+        </View>
+        <Text style={{ ...TYPOGRAPHY.caption, color: COLORS.textDim, marginVertical: 12 }}>
+          {hasScores ? "Totals cover each player’s recorded holes." : "No scores recorded"}
+        </Text>
+        {playerSearch}
+        {myGroupControl}
+        <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 8, borderTopWidth: 2, borderTopColor: COLORS.primary, borderBottomWidth: 1, borderBottomColor: COLORS.outline }}>
+          {["Player", "Holes", "Strokes", "To par"].map((label, i) => <Text key={label}
+            style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, flex: i === 0 ? 1 : undefined,
+              width: i === 0 ? undefined : 54, textAlign: i === 0 ? "left" : "right" }}>{label}</Text>)}
+        </View>
+        {displayed.length === 0 && <Text style={{ ...TYPOGRAPHY.body, color: COLORS.textDim, paddingVertical: 16 }}>No matching players</Text>}
+        {displayed.map(player => {
+          let holes = 0, strokes = 0, par = 0, knownPar = true;
+          leaderboardCourse.holes.forEach((hole, i) => {
+            const score = player.scores[i];
+            if (!Number.isFinite(score) || score <= 0) return;
+            holes++;
+            strokes += score;
+            if (Number.isFinite(hole.par) && hole.par > 0) par += hole.par;
+            else knownPar = false;
+          });
+          const values = [String(holes), holes ? String(strokes) : "—", holes && knownPar ? formatToPar(strokes - par).replace("-", "−") : "—"];
+          return <View key={player.id} testID={`recorded-result-${player.id}`} style={{ minHeight: 58, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: COLORS.outline }}>
+            <Text style={{ flex: 1, fontFamily: FONTS.semibold, fontSize: 17, color: COLORS.text }}>{player.name}</Text>
+            {values.map((value, i) => <Text key={i} style={{ width: 54, textAlign: "right", fontFamily: i === 2 ? FONTS.headline : FONTS.regular,
+              fontSize: i === 2 ? 22 : 16, color: COLORS.text, fontVariant: ["tabular-nums"] }}>{value}</Text>)}
+          </View>;
+        })}
+      </ScrollView>
+    </View>;
+  }
+
   const results = calcStrokePlay(allPlayers, leaderboardCourse);
   // Gross/Net toggle (AUG-246c): gross is the default and identical to before.
   // Net ranks the individual leaderboard by net total using the handicap strokes
@@ -227,60 +345,25 @@ export default function LeaderboardScreen() {
     </>
   );
 
-  // Gross / Net toggle (Direction A, Figma 11:43) — rendered at the top of the virtualized
-  // individual list. Hidden when the course cannot be ranked net, so Gross always shows for
-  // unsupported courses. Pressing it flips rankMode, which re-ranks via buildLeaderboard.
   const grossNetToggle = netAvailable ? (
-    <View style={{ flexDirection: "row", justifyContent: "flex-end", alignItems: "center", marginBottom: 16 }}>
-      <View
-        testID="leaderboard-rank-toggle"
-        style={{ flexDirection: "row", width: 150, height: 48, backgroundColor: COLORS.surfaceMid, borderRadius: RADII.full, padding: 2, gap: 2 }}
-      >
-        <AnimatedPressable
-          testID="leaderboard-rank-gross"
-          onPress={() => setRankMode("gross")}
-          style={{
-            width: 72,
-            height: 44,
-            justifyContent: "center",
-            alignItems: "center",
-            borderRadius: RADII.full,
-            backgroundColor: rankMode === "gross" ? COLORS.primary : "transparent",
-          }}
-        >
-          <Text
-            style={
-              rankMode === "gross"
-                ? { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.onPrimary }
-                : { ...TYPOGRAPHY.caption, color: COLORS.textDim }
-            }
-          >
-            Gross
-          </Text>
-        </AnimatedPressable>
-        <AnimatedPressable
-          testID="leaderboard-rank-net"
-          onPress={() => setRankMode("net")}
-          style={{
-            width: 72,
-            height: 44,
-            justifyContent: "center",
-            alignItems: "center",
-            borderRadius: RADII.full,
-            backgroundColor: rankMode === "net" ? COLORS.primary : "transparent",
-          }}
-        >
-          <Text
-            style={
-              rankMode === "net"
-                ? { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.onPrimary }
-                : { ...TYPOGRAPHY.caption, color: COLORS.textDim }
-            }
-          >
-            Net
-          </Text>
-        </AnimatedPressable>
-      </View>
+    <View testID="leaderboard-rank-toggle" style={{
+      flexDirection: "row", padding: 2, borderWidth: 1, borderColor: COLORS.sheetBorder,
+      borderRadius: RADII.sm, backgroundColor: COLORS.surfaceMid,
+    }}>
+      {(["gross", "net"] as const).map(mode => {
+        const selected = rankMode === mode;
+        return (
+          <AnimatedPressable key={mode} testID={`leaderboard-rank-${mode}`}
+            accessibilityRole="button" accessibilityState={{ selected }}
+            onPress={() => setRankMode(mode)}
+            style={{ minHeight: 44, minWidth: 52, alignItems: "center", justifyContent: "center",
+              borderRadius: 5, backgroundColor: selected ? COLORS.primary : "transparent" }}>
+            <Text style={{ fontFamily: FONTS.semibold, fontSize: 15, color: selected ? COLORS.onPrimary : COLORS.textDim }}>
+              {mode === "gross" ? "Gross" : "Net"}
+            </Text>
+          </AnimatedPressable>
+        );
+      })}
     </View>
   ) : null;
 
@@ -288,18 +371,11 @@ export default function LeaderboardScreen() {
   // fixes each player's competition rank over the WHOLE field before applying the
   // case-insensitive name filter, so a searched subset keeps real field ranks
   // (AUG-675 contract). Empty query returns every player, so the default view is
-  // unchanged / pixel-identical.
+  // complete field is visible.
   // AUG-253j: pin the fixture/debug "You" row to the front. youPlayerId is a fixture id
   // (no real user↔player link yet — AUG-254 is out of scope), so it is undefined in
   // production and this is a no-op there: the default view stays pixel-identical.
   const youPlayerId = getFixtureYouPlayerId();
-  // Only approved membership identifies the viewer; hosts and fixture You rows
-  // cannot supply a group. Re-evaluate every render so revocation clears filtering.
-  const viewerPlayerId = membership?.status === "approved" ? membership.player_id : null;
-  const viewerGroupId = viewerPlayerId
-    ? contest.groups.find((group) => group.players.some((player) => player.id === viewerPlayerId))?.id
-    : undefined;
-  const groupFilterActive = myGroupOnly && viewerGroupId !== undefined;
   const searchedRows = buildLeaderboardRows(individualResults, allPlayers, {
     holeCount: leaderboardCourse.holes.length,
     query: playerQuery,
@@ -335,69 +411,13 @@ export default function LeaderboardScreen() {
       : [];
   });
 
-  // Search field for the individual leaderboard (Figma 15:2). Mirrors the shipped
-  // CourseSearch "Search by course name..." affordance; placeholder is a functional
-  // filter label, not a copy change (AUG-735 scope).
-  const playerSearch = (
-    <View style={{ marginBottom: 12 }}>
-      <TextInput
-        testID="leaderboard-search"
-        accessibilityLabel="Search players"
-        placeholder="Search players"
-        placeholderTextColor={COLORS.textDim}
-        value={playerQuery}
-        onChangeText={setPlayerQuery}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={{
-          fontFamily: FONTS.regular,
-          fontSize: 15,
-          color: COLORS.text,
-          backgroundColor: COLORS.surfaceMid,
-          borderRadius: RADII.md,
-          paddingHorizontal: 14,
-          paddingVertical: 10,
-          minHeight: 44,
-        }}
-      />
-    </View>
-  );
-
-  const myGroupControl = (
-    <View style={{ marginBottom: 12, gap: 6 }}>
-      <AnimatedPressable
-        testID="leaderboard-my-group"
-        accessibilityRole="switch"
-        accessibilityLabel="My group"
-        accessibilityState={{ checked: groupFilterActive, disabled: viewerGroupId === undefined }}
-        aria-checked={groupFilterActive}
-        disabled={viewerGroupId === undefined}
-        onPress={() => { if (viewerGroupId !== undefined) setMyGroupOnly((active) => !active); }}
-        style={{
-          alignSelf: "flex-start", minHeight: 44, justifyContent: "center",
-          paddingHorizontal: 16, borderRadius: RADII.full,
-          backgroundColor: groupFilterActive ? COLORS.primary : COLORS.surfaceMid,
-          opacity: viewerGroupId === undefined ? 0.5 : 1,
-        }}
-      >
-        <Text style={{ fontFamily: FONTS.semibold, fontSize: 14, color: groupFilterActive ? COLORS.onPrimary : COLORS.text }}>
-          My group
-        </Text>
-      </AnimatedPressable>
-      {viewerGroupId === undefined && (
-        <Text testID="leaderboard-my-group-empty" style={{ fontFamily: FONTS.regular, fontSize: 13, color: COLORS.textDim }}>
-          No group assigned
-        </Text>
-      )}
-    </View>
-  );
-
   // Individual view: virtualize the ranked rows with FlashList (72+ player fields, AUG-253).
   // The screen owns ranking (buildLeaderboard), the Gross/Net toggle and the search; the
-  // list only recycles the already-ranked rows, which stay pixel-identical to the prior
-  // ScrollView when the search is empty.
+  // list recycles the already-ranked rows.
   if (viewMode === "individual") {
     return (
+      <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+      {plate}
       <LeaderboardResultsList
         results={visibleRows}
         rankByPlayerId={rankByPlayerId}
@@ -407,18 +427,26 @@ export default function LeaderboardScreen() {
         ListHeaderComponent={
           <>
             {header}
-            {grossNetToggle}
+            <View style={{ marginBottom: 10, minHeight: 54, gap: 10, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, color: COLORS.text }}>
+                {contest.status === "completed" ? "Round results" : "Standings"}
+              </Text>
+              {grossNetToggle}
+            </View>
             {playerSearch}
             {myGroupControl}
           </>
         }
-        ListFooterComponent={<View style={{ height: 16 }} />}
+        ListFooterComponent={<EndRoundAction contest={contest} />}
       />
+      </View>
     );
   }
 
-  // Groups view: a handful of team/group cards, no 72+ scaling concern, stays a ScrollView.
+  // The group view summarizes only the participating teams or groups.
   return (
+    <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
+    {plate}
     <ScrollView
       style={{ flex: 1, backgroundColor: COLORS.bg }}
       contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 12, paddingBottom: 20 }}
@@ -436,9 +464,9 @@ export default function LeaderboardScreen() {
           {/* Team A Card */}
           <View
             style={{
-              backgroundColor: COLORS.surfaceHigh,
-              borderRadius: RADII.lg,
-              padding: 16,
+              borderTopWidth: 1,
+              borderTopColor: COLORS.outline,
+              paddingVertical: 16,
               marginBottom: 10,
             }}
           >
@@ -470,9 +498,9 @@ export default function LeaderboardScreen() {
           {/* Team B Card */}
           <View
             style={{
-              backgroundColor: COLORS.surfaceHigh,
-              borderRadius: RADII.lg,
-              padding: 16,
+              borderTopWidth: 1,
+              borderTopColor: COLORS.outline,
+              paddingVertical: 16,
               marginBottom: 10,
             }}
           >
@@ -513,9 +541,9 @@ export default function LeaderboardScreen() {
             <View
               key={group.id}
               style={{
-                backgroundColor: COLORS.surfaceHigh,
-                borderRadius: RADII.lg,
-                padding: 16,
+                borderTopWidth: 1,
+                borderTopColor: COLORS.outline,
+                paddingVertical: 16,
                 marginBottom: 10,
               }}
             >
@@ -562,7 +590,8 @@ export default function LeaderboardScreen() {
         </>
       )}
 
-      <View style={{ height: 16 }} />
+      <EndRoundAction contest={contest} />
     </ScrollView>
+    </View>
   );
 }

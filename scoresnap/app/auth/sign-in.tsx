@@ -244,7 +244,6 @@ export default function SignInScreen() {
                     opacity: isLoading ? 0.6 : 1,
                   }}
                 >
-                  <Text style={{ fontSize: 20 }}></Text>
                   <Text
                     style={{
                       color: "#000",
@@ -395,12 +394,15 @@ export default function SignInScreen() {
                 <TextInput
                   value={firstName}
                   onChangeText={setFirstName}
+                  accessibilityLabel="First name"
                   placeholder="First name"
                   placeholderTextColor={COLORS.textDim}
                   autoCapitalize="words"
                   style={{
                     flex: 1,
-                    backgroundColor: COLORS.surfaceLow,
+                    backgroundColor: COLORS.inputBg,
+                  borderWidth: 1,
+                  borderColor: COLORS.outline,
                     borderRadius: RADII.md,
                     paddingHorizontal: 16,
                     paddingVertical: 14,
@@ -412,12 +414,15 @@ export default function SignInScreen() {
                 <TextInput
                   value={lastName}
                   onChangeText={setLastName}
+                  accessibilityLabel="Last name"
                   placeholder="Last name"
                   placeholderTextColor={COLORS.textDim}
                   autoCapitalize="words"
                   style={{
                     flex: 1,
-                    backgroundColor: COLORS.surfaceLow,
+                    backgroundColor: COLORS.inputBg,
+                  borderWidth: 1,
+                  borderColor: COLORS.outline,
                     borderRadius: RADII.md,
                     paddingHorizontal: 16,
                     paddingVertical: 14,
@@ -431,6 +436,7 @@ export default function SignInScreen() {
               <TextInput
                 value={email}
                 onChangeText={setEmail}
+                accessibilityLabel="Email address"
                 placeholder="Email address"
                 placeholderTextColor={COLORS.textDim}
                 autoCapitalize="none"
@@ -438,7 +444,9 @@ export default function SignInScreen() {
                 keyboardType="email-address"
                 textContentType="emailAddress"
                 style={{
-                  backgroundColor: COLORS.surfaceLow,
+                  backgroundColor: COLORS.inputBg,
+                  borderWidth: 1,
+                  borderColor: COLORS.outline,
                   borderRadius: RADII.md,
                   paddingHorizontal: 16,
                   paddingVertical: 14,
@@ -451,12 +459,15 @@ export default function SignInScreen() {
               <TextInput
                 value={password}
                 onChangeText={setPassword}
+                accessibilityLabel="Password (6+ characters)"
                 placeholder="Password (6+ characters)"
                 placeholderTextColor={COLORS.textDim}
                 secureTextEntry
                 textContentType="newPassword"
                 style={{
-                  backgroundColor: COLORS.surfaceLow,
+                  backgroundColor: COLORS.inputBg,
+                  borderWidth: 1,
+                  borderColor: COLORS.outline,
                   borderRadius: RADII.md,
                   paddingHorizontal: 16,
                   paddingVertical: 14,
@@ -520,6 +531,7 @@ export default function SignInScreen() {
               <TextInput
                 value={email}
                 onChangeText={setEmail}
+                accessibilityLabel="Email address"
                 placeholder="Email address"
                 placeholderTextColor={COLORS.textDim}
                 autoCapitalize="none"
@@ -527,7 +539,9 @@ export default function SignInScreen() {
                 keyboardType="email-address"
                 textContentType="emailAddress"
                 style={{
-                  backgroundColor: COLORS.surfaceLow,
+                  backgroundColor: COLORS.inputBg,
+                  borderWidth: 1,
+                  borderColor: COLORS.outline,
                   borderRadius: RADII.md,
                   paddingHorizontal: 16,
                   paddingVertical: 14,
@@ -540,12 +554,15 @@ export default function SignInScreen() {
               <TextInput
                 value={password}
                 onChangeText={setPassword}
+                accessibilityLabel="Password"
                 placeholder="Password"
                 placeholderTextColor={COLORS.textDim}
                 secureTextEntry
                 textContentType="password"
                 style={{
-                  backgroundColor: COLORS.surfaceLow,
+                  backgroundColor: COLORS.inputBg,
+                  borderWidth: 1,
+                  borderColor: COLORS.outline,
                   borderRadius: RADII.md,
                   paddingHorizontal: 16,
                   paddingVertical: 14,

@@ -1,5 +1,5 @@
 import React from "react";
-import { COLORS } from "./theme";
+import { COLORS, RADII } from "./theme";
 import { Modal, View, StyleSheet, type ModalProps, type ViewProps } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets, useSafeAreaFrame, type Edge } from "react-native-safe-area-context";
 
@@ -41,7 +41,7 @@ export function SheetSurface({ style, centered = false, ...props }: ViewProps & 
   const s = StyleSheet.flatten(style) || {};
   const maxHeight = typeof s.maxHeight === "string" && s.maxHeight.endsWith("%")
     ? frame.height * parseFloat(s.maxHeight) / 100 : s.maxHeight;
-  return <SafeScreen {...props} edges={["bottom", "left", "right"]} style={[style, {
+  return <SafeScreen {...props} edges={["bottom", "left", "right"]} style={[{ backgroundColor: COLORS.surface, borderTopLeftRadius: RADII.xl, borderTopRightRadius: RADII.xl, borderColor: COLORS.sheetBorder, borderTopWidth: 1 }, style, {
     maxHeight: Math.min(typeof maxHeight === "number" ? maxHeight : frame.height, frame.height - (centered ? 2 * Math.max(insets.top, insets.bottom) : insets.top)),
   }]} />;
 }

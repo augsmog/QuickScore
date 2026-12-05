@@ -146,6 +146,33 @@ test('game mode cards expose stable selected state and save Skins toggle semanti
   expect(again.byId('game-mode-skins').accessibilityState.selected).toBe(false);
 });
 
+test('selected modes and applicable variations precede the remaining catalog', () => {
+  const h = harness(); h.seed(4); h.press('Continue');
+  act(() => h.byId('game-mode-skins_carry').onPress());
+  const selected = nodes(h.byId('setup-selected-games').children).filter(n => n.props?.testID?.startsWith('game-mode-'));
+  expect(selected.map(n => n.props.testID)).toEqual(['game-mode-stroke_play', 'game-mode-skins_carry']);
+  const step = nodes(h.byId('contest-step-gamemodes').children);
+  const position = id => step.findIndex(n => n.props?.testID === id);
+  expect(position('game-mode-skins_carry')).toBeLessThan(position('setup-game-variations'));
+  expect(position('setup-game-variations')).toBeLessThan(position('game-mode-skins'));
+  const rule = label => h.find(n => n.props?.accessibilityRole === 'switch' && n.props.accessibilityLabel === label);
+  act(() => rule('Tiered Values').onPress());
+  expect(rule('Tiered Values').accessibilityState.checked).toBe(true);
+  act(() => rule('Progressive Values').onPress());
+  expect(rule('Tiered Values').accessibilityState.checked).toBe(false);
+  expect(rule('Progressive Values').accessibilityState.checked).toBe(true);
+});
+
+test('a previously selected game stays visible when a changed roster needs a different format', () => {
+  const h = harness(); h.seed(2); h.press('Continue');
+  act(() => h.byId('game-mode-match_play').onPress());
+  h.press('Back'); h.press('+ ADD PLAYER'); h.input('Player 3 name', 'Pat'); h.press('Continue');
+  expect(text(h.byId('setup-selected-games').children)).toContain('Requires 2 players');
+  act(() => h.byId('game-mode-match_play').onPress());
+  expect(text(h.byId('setup-selected-games').children)).not.toContain('Match Play');
+  expect(nodes(h.render()).some(n => n.props?.testID === 'game-mode-match_play')).toBe(false);
+});
+
 // 27 Nov: the "ESTIMATED TOTAL POT" card is gone. Its figure was unit x players x 18 whatever
 // games were picked ($360 for four players at $5), which is right only for Skins over 18 holes.
 test('only two numbered steps; Round Settings contains only the unit amount, and no money total', () => {

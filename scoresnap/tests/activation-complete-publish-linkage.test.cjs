@@ -32,6 +32,9 @@ function harness(body, publishMode = 'resolve') {
    return {getState:()=>state,setState,subscribe:l=>{listeners.push(l);return ()=>{listeners=listeners.filter(x=>x!==l);};}};
  };
  const deps={
+   '../services/round-lifecycle': (await import('./src/services/round-lifecycle.ts')).default,
+   '../engine/contest-results': (await import('./src/engine/contest-results.ts')).default,
+   './guest-store':{useGuestStore:{getState:()=>({bindings:[]})}},
    'expo-crypto':{randomUUID:()=>'tok'},
    './scan-store':{useScanStore:{getState:()=>({tier:'free'})}},
    '../services/live-share':{publishSnapshot:(contest,actor)=>{publishCalls.push({id:contest.id,status:contest.status,actor});return PUBLISH_MODE==='reject'?Promise.reject(new Error('offline: publish_shared_round failed')):Promise.resolve();}},
@@ -49,7 +52,7 @@ function harness(body, publishMode = 'resolve') {
  new Function('require','module','exports',ts.transpileModule(fs.readFileSync('src/stores/contest-store.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(n=>deps[n]??{},m,m.exports);
  const store=m.exports.useContestStore;
  const tick=()=>new Promise(r=>setImmediate(r));
- const seed=(patch)=>store.setState({contests:[{id:'c',name:'Round',status:'active',games:['stroke_play'],groups:[{id:'g',players:[{id:'p',scores:[]}]}],...patch}]});
+ const seed=(patch)=>store.setState({contests:[{id:'c',name:'Round',status:'active',course:{name:'Course',holes:[{num:1,par:4,hcp:1}]},betUnit:1,games:['stroke_play'],groups:[{id:'g',players:[{id:'p',name:'Player',handicap:0,scores:[4]}]}],...patch}]});
  const completedPublishes=()=>publishCalls.filter(c=>c.status==='completed'&&c.id==='c');
  ${body}
 `]);

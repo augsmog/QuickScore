@@ -1,15 +1,18 @@
 import { showAlert } from "@/services/platform-alert";
 import { SheetSurface, FullScreenSheet, SafeScreen } from "../../src/ui/SafeScreen";
 import { GAME_MODE_LIBRARY } from "../../src/engine/game-mode-library";
+import { gameRuleDescription } from "../../src/ui/copy";
 import { useScanStore } from "../../src/stores/scan-store";
 import { canUseGame, defaultRoundGames, showProBadge } from "../../src/services/entitlements";
 import { GAME_SHEET_STYLE } from "../../src/ui/gameSheetStyle";
 import { CROSS_DEVICE_SHARING_ENABLED } from "../../src/config/features";
+import { CLUBHOUSE, ClubhouseHoleArt, useClubhouseHole } from "../../src/ui/ClubhouseHoleHeader";
+import { liveRoundCourse } from "../../src/engine/contest-results";
 import { localDate } from "../../src/utils/local-date";
 import { REAL_AUTH_CONFIGURED } from "../../src/config/auth";
 import { useAuthStore } from "../../src/stores/auth-store";
 import { useState, useEffect } from "react";
-import { View, Text, ScrollView, Pressable, FlatList, Alert, Platform, useWindowDimensions } from "react-native";
+import { View, Text, ScrollView, Pressable, Platform, StyleSheet, useWindowDimensions } from "react-native";
 import { useRouter } from "expo-router";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { Camera, ChevronRight, X, Users, Plus, Hash } from "lucide-react-native";
@@ -17,21 +20,74 @@ import { LinearGradient } from "expo-linear-gradient";
 import { COLORS, FONTS, TYPOGRAPHY, RADII } from "../../src/ui/theme";
 import {
   useContestStore,
+  getActiveGroups,
   generateId,
   defaultCourse,
   createSampleContest,
 } from "../../src/stores/contest-store";
-import { ALL_GAMES, FREE_GAME_IDS, isGameImplemented, GameTypeInfo } from "../../src/engine/types";
+import { ALL_GAMES, isGameImplemented, GameTypeInfo } from "../../src/engine/types";
 import { AnimatedPressable } from "../../src/ui/AnimatedPressable";
 import type { Contest, ContestGroup } from "../../src/stores/contest-store";
 import { useOnboardingStore } from "../../src/stores/onboarding-store";
 
 const SEE_ALL_TOUCH_SIZE = Platform.OS === "android" ? 48 : 44;
 
+
+function RoundRow({ contest, onOpen, onDelete }: { contest: Contest; onOpen: () => void; onDelete: () => void }) {
+  const hole = useClubhouseHole(contest);
+  const course = liveRoundCourse(contest);
+  const par = course.holes[hole - 1]?.par;
+  const players = getActiveGroups(contest).reduce((total, group) => total + group.players.length, 0);
+  const modeNames = ALL_GAMES.filter(game => contest.games.includes(game.id)).map(game => game.name);
+  const gameSummary = modeNames.slice(0, 2).join(", ") + (modeNames.length > 2 ? ` +${modeNames.length - 2}` : "");
+  const finished = contest.status === "completed";
+  const status = contest.completionReason === "ended_early" ? "Ended early" : "Completed";
+  return (
+    <AnimatedPressable accessibilityRole="button" onPress={onOpen} onLongPress={onDelete}
+      testID={`home-round-${contest.id}`} style={styles.round}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.roundTitle}>{contest.name || course.name}</Text>
+        {contest.name && <Text style={styles.course}>{course.name}</Text>}
+        <Text style={styles.meta}>
+          {finished ? `${status} · ${localDate(contest.endedAt ?? contest.createdAt)}` : gameSummary}
+          {" · "}{players} players · ${contest.betUnit}/unit
+        </Text>
+      </View>
+      <ClubhouseHoleArt par={par} style={{ width: "28%", maxWidth: 145, height: 74 }} />
+      <ChevronRight size={16} color={COLORS.bg} />
+    </AnimatedPressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { marginHorizontal: 22, marginBottom: 19 },
+  masthead: { flexDirection: "row", alignItems: "center", gap: 12, marginHorizontal: 22, marginTop: 12, marginBottom: 20 },
+  rule: { flex: 1, height: 1, backgroundColor: CLUBHOUSE.rule },
+  wordmark: { color: COLORS.primary, fontFamily: FONTS.headline, fontSize: 16, letterSpacing: 2.5 },
+  headline: { fontFamily: FONTS.headline, color: CLUBHOUSE.deep, fontSize: 37, lineHeight: 39, letterSpacing: -1.65, maxWidth: 290 },
+  intro: { marginTop: 8, marginBottom: 15, color: COLORS.textDim, fontFamily: FONTS.regular, fontSize: 15, lineHeight: 20 },
+  actions: { flexDirection: "row", gap: 8 },
+  action: { flexGrow: 1, flexBasis: 0, minHeight: SEE_ALL_TOUCH_SIZE, flexDirection: "row", alignItems: "center", justifyContent: "center",
+    paddingVertical: 10, paddingHorizontal: 6, gap: 6, borderWidth: 1, borderColor: "#A5AD96", borderRadius: 6 },
+  newAction: { borderColor: COLORS.primary, backgroundColor: COLORS.primary },
+  actionText: { fontFamily: FONTS.semibold, fontSize: 15, color: COLORS.primary, textAlign: "center", flexShrink: 1 },
+  eyebrow: { fontFamily: FONTS.semibold, fontSize: 11, letterSpacing: 1.35, color: COLORS.textDim, marginBottom: 7 },
+  round: { backgroundColor: CLUBHOUSE.deep, borderRadius: 6, paddingVertical: 12, paddingHorizontal: 15,
+    flexDirection: "row", alignItems: "center", minHeight: 96, marginBottom: 5, gap: 5 },
+  roundTitle: { fontFamily: FONTS.headline, fontSize: 22, lineHeight: 27, letterSpacing: -.6, color: COLORS.bg },
+  course: { fontFamily: FONTS.regular, fontSize: 15, color: "#E4E9D9", marginTop: 2 },
+  meta: { fontFamily: FONTS.regular, fontSize: 13, lineHeight: 17, color: "#E4E9D9", marginTop: 7 },
+  headingRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomColor: CLUBHOUSE.deep, borderBottomWidth: 2 },
+  heading: { fontFamily: FONTS.headline, fontSize: 24, letterSpacing: -.8, color: CLUBHOUSE.deep },
+  mode: { minHeight: SEE_ALL_TOUCH_SIZE, borderBottomWidth: 1, borderColor: CLUBHOUSE.rule, paddingVertical: 9, paddingRight: 3,
+    flexDirection: "row", alignItems: "center", gap: 8 },
+  modeName: { fontFamily: FONTS.headline, fontSize: 19, lineHeight: 25, letterSpacing: -.5, color: CLUBHOUSE.deep },
+  modeDesc: { fontFamily: FONTS.regular, fontSize: 14, lineHeight: 18, color: COLORS.textDim, marginTop: 1 },
+});
+
 export default function HomeScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
-  const modeChipWidth = Math.max(44, (width - 48) / 2);
+  const { fontScale } = useWindowDimensions();
   const bottomTabBarHeight = useBottomTabBarHeight();
   const tier = useScanStore(s => s.tier);
   const storedContests = useContestStore((s) => s.contests);
@@ -44,7 +100,8 @@ export default function HomeScreen() {
   const addContest = useContestStore((s) => s.addContest);
   const deleteContest = useContestStore((s) => s.deleteContest);
   const activeContests = contests.filter((c) => c.status === "active");
-  const completedContests = contests.filter((c) => c.status === "completed");
+  const completedContests = contests.filter((c) => c.status === "completed")
+    .sort((a, b) => Date.parse(b.endedAt ?? b.createdAt) - Date.parse(a.endedAt ?? a.createdAt));
   const [showGameLibrary, setShowGameLibrary] = useState(false);
   const [selectedGame, setSelectedGame] = useState<GameTypeInfo | null>(null);
   const hasSeenDemo = useOnboardingStore((s) => s.hasSeenDemo);
@@ -102,8 +159,7 @@ export default function HomeScreen() {
     router.push(`/contest/${contest.id}`);
   };
 
-  // Flatten all game names for horizontal scroll
-  const allGameNames = ALL_GAMES.map((g) => ({ id: g.id, name: g.name, icon: g.icon }));
+
 
   return (
     <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg }} edges={["top"]}>
@@ -113,463 +169,48 @@ export default function HomeScreen() {
         contentContainerStyle={{ paddingBottom: 20 }}
         showsVerticalScrollIndicator={false}
       >
-        {/* ── Wordmark ── */}
-        <View style={{ alignItems: "center", marginTop: 18, marginBottom: 28 }}>
-          <Text
-            style={{
-              fontFamily: FONTS.headline,
-              fontSize: 14,
-              color: COLORS.text,
-              textTransform: "uppercase",
-              letterSpacing: 3,
-            }}
-          >
-            SNAPSCORE
-          </Text>
+        <View style={styles.masthead}>
+          <View style={styles.rule} />
+          <Text style={styles.wordmark}>SNAPSCORE</Text>
+          <View style={styles.rule} />
         </View>
-
-        {/* ── Hero Section ── */}
-        <View style={{ paddingHorizontal: 20, marginBottom: 28 }}>
-          <Text
-            style={{
-              fontFamily: FONTS.headline,
-              fontSize: 28,
-              color: COLORS.text,
-              marginBottom: 8,
-              lineHeight: 34,
-            }}
-          >
-            Build contests. Settle up.
-          </Text>
-          <Text
-            style={{
-              fontFamily: FONTS.regular,
-              fontSize: 14,
-              color: COLORS.textDim,
-              lineHeight: 20,
-              marginBottom: 20,
-            }}
-          >
-            Add your group, pick your games, and see who owes what. Scan a card if you've got one.
-          </Text>
-
-          {/* CTA Buttons Row */}
-          <View style={{ gap: 12 }}>
-            {/* New Contest — gradient primary */}
-            <AnimatedPressable
-              testID="home-new-contest"
-              accessibilityRole="button"
-              accessibilityLabel="New Contest"
-              onPress={() => router.push("/contest/new")}
-              style={{ minHeight: 52, borderRadius: RADII.full, overflow: "hidden" }}
-            >
-              <LinearGradient
-                colors={[COLORS.primary, COLORS.primaryContainer]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={{
-                  minHeight: 52,
-                  borderRadius: RADII.full,
-                  paddingVertical: 15,
-                  paddingHorizontal: 12,
-                  alignItems: "center",
-                  flexDirection: "row",
-                  justifyContent: "center",
-                  gap: 8,
-                }}
-              >
-                <Plus size={18} color={COLORS.onPrimary} />
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                  style={{
-                    flexShrink: 1,
-                    fontFamily: FONTS.semibold,
-                    fontSize: 13,
-                    color: COLORS.onPrimary,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.6,
-                  }}
-                >
-                  New Contest
-                </Text>
-              </LinearGradient>
+        <View style={styles.section}>
+          <Text accessibilityRole="header" style={styles.headline}>Build contests. Settle up.</Text>
+          <Text style={styles.intro}>Add your group, pick your games, and see who owes what. Scan a card if you've got one.</Text>
+          <View style={[styles.actions, fontScale > 1.3 && { flexDirection: "column" }]}>
+            <AnimatedPressable testID="home-new-contest" accessibilityRole="button" accessibilityLabel="New Contest"
+              onPress={() => router.push("/contest/new")} style={[styles.action, styles.newAction]}>
+              <Plus size={17} color={COLORS.onPrimary} />
+              <Text style={[styles.actionText, { color: COLORS.onPrimary }]}>New Contest</Text>
             </AnimatedPressable>
-
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <AnimatedPressable
-                testID="home-scan"
-                accessibilityRole="button"
-                accessibilityLabel="Scan Scorecard"
-                onPress={() => router.push("/scan")}
-                style={{
-                  flex: 1,
-                  minHeight: 52,
-                  borderRadius: RADII.full,
-                  borderWidth: 1,
-                  borderColor: COLORS.accentGlow,
-                  paddingVertical: 15,
-                  paddingHorizontal: 12,
-                  alignItems: "center",
-                  flexDirection: "row",
-                  justifyContent: "center",
-                  gap: 8,
-                  backgroundColor: "transparent",
-                }}
-              >
-                <Camera size={18} color={COLORS.primary} />
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.85}
-                  style={{
-                    flexShrink: 1,
-                    fontFamily: FONTS.semibold,
-                    fontSize: 13,
-                    color: COLORS.primary,
-                    textTransform: "uppercase",
-                    letterSpacing: 0.6,
-                  }}
-                >
-                  Scan Scorecard
-                </Text>
-              </AnimatedPressable>
-              {CROSS_DEVICE_SHARING_ENABLED && (
-                <AnimatedPressable
-                  testID="home-join-code"
-                  accessibilityRole="button"
-                  accessibilityLabel="Join with code"
-                  onPress={() => router.push("/join/enter")}
-                  style={{
-                    flex: 1,
-                    minHeight: 52,
-                    borderRadius: RADII.full,
-                    borderWidth: 1,
-                    borderColor: COLORS.accentGlow,
-                    paddingVertical: 15,
-                    paddingHorizontal: 12,
-                    alignItems: "center",
-                    flexDirection: "row",
-                    justifyContent: "center",
-                    gap: 8,
-                    backgroundColor: "transparent",
-                  }}
-                >
-                  <Hash size={18} color={COLORS.primary} />
-                  <Text
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.85}
-                    style={{
-                      flexShrink: 1,
-                      fontFamily: FONTS.semibold,
-                      fontSize: 13,
-                      color: COLORS.primary,
-                      textTransform: "uppercase",
-                      letterSpacing: 0.6,
-                    }}
-                  >
-                    Join with code
-                  </Text>
-                </AnimatedPressable>
-              )}
-            </View>
+            <AnimatedPressable testID="home-scan" accessibilityRole="button" accessibilityLabel="Scan Scorecard"
+              onPress={() => router.push("/scan")} style={styles.action}>
+              <Camera size={16} color={COLORS.primary} />
+              <Text style={styles.actionText}>Scan Scorecard</Text>
+            </AnimatedPressable>
           </View>
+          {CROSS_DEVICE_SHARING_ENABLED && (
+            <AnimatedPressable testID="home-join-code" accessibilityRole="button" accessibilityLabel="Join with code"
+              onPress={() => router.push("/join/enter")} style={[styles.action, { flexBasis: "auto", alignSelf: "flex-start", marginTop: 5, borderWidth: 0 }]}>
+              <Hash size={16} color={COLORS.primary} />
+              <Text style={styles.actionText}>Join with code</Text>
+            </AnimatedPressable>
+          )}
         </View>
-
-        {/* ── Your Active Games ── */}
         {activeContests.length > 0 && (
-          <View style={{ marginBottom: 28, paddingHorizontal: 20 }}>
-            <Text
-              style={{
-                ...TYPOGRAPHY.label,
-                color: COLORS.textDim,
-                marginBottom: 12,
-              }}
-            >
-              YOUR ACTIVE GAMES
-            </Text>
-
-            {activeContests.map((contest) => {
-              const playerCount = contest.groups.reduce(
-                (s, g) => s + g.players.length,
-                0
-              );
-              const gameNames = ALL_GAMES.filter((g) =>
-                contest.games.includes(g.id)
-              ).map((g) => g.name);
-
-              return (
-                <AnimatedPressable
-                  key={contest.id}
-                  onPress={() => router.push(`/contest/${contest.id}`)}
-                  onLongPress={() => handleDeleteContest(contest)}
-                  style={{
-                    backgroundColor: COLORS.surfaceHigh,
-                    borderRadius: 16,
-                    padding: 16,
-                    marginBottom: 10,
-                  }}
-                >
-                  {/* Course name */}
-                  <Text
-                    style={{
-                      fontFamily: FONTS.bold,
-                      fontSize: 15,
-                      color: COLORS.text,
-                      marginBottom: 8,
-                    }}
-                  >
-                    {contest.course.name}
-                  </Text>
-
-                  {/* Game mode chips */}
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      flexWrap: "wrap",
-                      gap: 6,
-                      marginBottom: 10,
-                    }}
-                  >
-                    {gameNames.slice(0, 4).map((name) => (
-                      <View
-                        key={name}
-                        style={{
-                          backgroundColor: COLORS.secondaryContainer,
-                          borderRadius: RADII.full,
-                          paddingHorizontal: 10,
-                          paddingVertical: 4,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontFamily: FONTS.medium,
-                            fontSize: 11,
-                            color: COLORS.secondary,
-                          }}
-                        >
-                          {name}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-
-                  {/* Meta row */}
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      marginBottom: 10,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontFamily: FONTS.medium,
-                        fontSize: 12,
-                        color: COLORS.textDim,
-                      }}
-                    >
-                      {playerCount} players
-                    </Text>
-                    <Text
-                      style={{
-                        fontFamily: FONTS.medium,
-                        fontSize: 12,
-                        color: COLORS.textDim,
-                      }}
-                    >
-                      ${contest.betUnit}/unit
-                    </Text>
-                  </View>
-
-                  {/* Green progress bar */}
-                  <View
-                    style={{
-                      height: 3,
-                      borderRadius: 2,
-                      backgroundColor: COLORS.surfaceHighest,
-                    }}
-                  >
-                    <View
-                      style={{
-                        height: 3,
-                        borderRadius: 2,
-                        backgroundColor: COLORS.primary,
-                        width: "35%",
-                      }}
-                    />
-                  </View>
-                </AnimatedPressable>
-              );
-            })}
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.eyebrow}>YOUR ACTIVE GAMES</Text>
+            {activeContests.map(contest => <RoundRow key={contest.id} contest={contest}
+              onOpen={() => router.push(`/contest/${contest.id}`)} onDelete={() => handleDeleteContest(contest)} />)}
           </View>
         )}
-
-        {/* ── Game Modes ── */}
-        <View style={{ marginBottom: 28 }}>
-          <View
-            style={{
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-              paddingHorizontal: 20,
-              marginBottom: 12,
-            }}
-          >
-            <Text
-              style={{
-                ...TYPOGRAPHY.label,
-                color: COLORS.textDim,
-              }}
-            >
-              GAME MODES
-            </Text>
-            <Pressable
-              onPress={() => setShowGameLibrary(true)}
-              accessibilityRole="button"
-              accessibilityLabel="See all game modes"
-              testID="home-see-all-modes"
-              style={{ minHeight: SEE_ALL_TOUCH_SIZE, minWidth: SEE_ALL_TOUCH_SIZE, justifyContent: "center", alignItems: "center" }}
-            >
-              <Text
-                style={{
-                  fontFamily: FONTS.semibold,
-                  fontSize: 12,
-                  color: COLORS.primary,
-                }}
-              >
-                See All
-              </Text>
-            </Pressable>
-          </View>
-
-          <FlatList
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={{ marginHorizontal: 20 }}
-            contentContainerStyle={{ gap: 8 }}
-            snapToInterval={modeChipWidth + 8}
-            snapToAlignment="start"
-            decelerationRate="fast"
-            data={allGameNames}
-            keyExtractor={(item) => item.id}
-            renderItem={({ item }) => {
-              const implemented = isGameImplemented(item.id);
-              return (
-                <Pressable
-                  onPress={() => {
-                    const game = ALL_GAMES.find((g) => g.id === item.id);
-                    if (game) setSelectedGame(game);
-                  }}
-                  style={{
-                    backgroundColor: COLORS.secondaryContainer,
-                    borderRadius: RADII.full,
-                    width: modeChipWidth,
-                    minWidth: 44,
-                    minHeight: 44,
-                    paddingHorizontal: 14,
-                    paddingVertical: 8,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 6,
-                    opacity: implemented ? 1 : 0.55,
-                  }}
-                >
-                  {/* icon removed */}
-                  <Text
-                    style={{
-                      fontFamily: FONTS.medium,
-                      fontSize: 12,
-                      color: COLORS.secondary,
-                      flexShrink: 1,
-                      textAlign: "center",
-                    }}
-                  >
-                    {item.name}
-                  </Text>
-                  {!implemented && (
-                    <Text
-                      style={{
-                        fontFamily: FONTS.bold,
-                        fontSize: 8,
-                        color: COLORS.textDim,
-                        textTransform: "uppercase",
-                      }}
-                    >
-                      Soon
-                    </Text>
-                  )}
-                </Pressable>
-              );
-            }}
-          />
-        </View>
-
-        {/* ── Recent Rounds ── */}
         {completedContests.length > 0 && (
-          <View style={{ paddingHorizontal: 20, marginBottom: 20 }}>
-            <Text
-              style={{
-                ...TYPOGRAPHY.label,
-                color: COLORS.textDim,
-                marginBottom: 12,
-              }}
-            >
-              RECENT ROUNDS
-            </Text>
-
-            {completedContests.slice(0, 3).map((contest) => {
-              const playerCount = contest.groups.reduce(
-                (s, g) => s + g.players.length,
-                0
-              );
-              return (
-                <AnimatedPressable
-                  key={contest.id}
-                  onPress={() => router.push(`/contest/${contest.id}`)}
-                  onLongPress={() => handleDeleteContest(contest)}
-                  style={{
-                    backgroundColor: COLORS.surfaceLow,
-                    borderRadius: 16,
-                    padding: 14,
-                    marginBottom: 8,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={{
-                        fontFamily: FONTS.bold,
-                        fontSize: 14,
-                        color: COLORS.text,
-                        marginBottom: 3,
-                      }}
-                    >
-                      {contest.course.name}
-                    </Text>
-                    <Text
-                      style={{
-                        fontFamily: FONTS.regular,
-                        fontSize: 12,
-                        color: COLORS.textDim,
-                      }}
-                    >
-                      {localDate(contest.createdAt)} · {playerCount} players
-                    </Text>
-                  </View>
-                  <ChevronRight size={16} color={COLORS.textDim} />
-                </AnimatedPressable>
-              );
-            })}
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.eyebrow}>FINISHED ROUNDS</Text>
+            {completedContests.slice(0, 3).map(contest => <RoundRow key={contest.id} contest={contest}
+              onOpen={() => router.push(`/contest/${contest.id}`)} onDelete={() => handleDeleteContest(contest)} />)}
           </View>
         )}
-
         {/* ── No rounds yet ── */}
         {activeContests.length === 0 && completedContests.length === 0 && (
           <View testID="home-rounds-empty" accessible style={{ paddingHorizontal: 20, marginBottom: 20 }}>
@@ -594,6 +235,26 @@ export default function HomeScreen() {
             </View>
           </View>
         )}
+        <View style={styles.section}>
+          <View style={styles.headingRow}>
+            <Text accessibilityRole="header" style={styles.heading}>Game modes</Text>
+            <Pressable onPress={() => setShowGameLibrary(true)} accessibilityRole="button" accessibilityLabel="See all game modes"
+              testID="home-see-all-modes" style={{ minHeight: SEE_ALL_TOUCH_SIZE, minWidth: SEE_ALL_TOUCH_SIZE, justifyContent: "center", alignItems: "center" }}>
+              <Text style={[styles.actionText, { textDecorationLine: "underline" }]}>See All</Text>
+            </Pressable>
+          </View>
+          {ALL_GAMES.map(game => (
+            <Pressable key={game.id} testID={`home-mode-${game.id}`} accessibilityRole="button" accessibilityLabel={game.name}
+              accessibilityHint={game.desc} onPress={() => setSelectedGame(game)} style={styles.mode}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modeName}>{game.name}</Text>
+                <Text style={styles.modeDesc}>{game.desc}</Text>
+              </View>
+              {!isGameImplemented(game.id) && <Text style={styles.modeDesc}>Soon</Text>}
+              <ChevronRight size={16} color={COLORS.primary} />
+            </Pressable>
+          ))}
+        </View>
       </ScrollView>
 
       <FullScreenSheet visible={showGameLibrary} animationType="slide" onRequestClose={() => setShowGameLibrary(false)}>
@@ -604,18 +265,18 @@ export default function HomeScreen() {
               <X size={24} color={COLORS.text} />
             </Pressable>
           </View>
-          <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 20, gap: 12 }}>
+          <ScrollView style={{ flex: 1, minHeight: 0 }} contentContainerStyle={{ padding: 20 }}>
             {GAME_MODE_LIBRARY.map(mode => {
-              const content = <>
-                <Text style={{ fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.text }}>{mode.name}</Text>
-                <Text style={{ fontFamily: FONTS.medium, fontSize: 14, color: COLORS.textDim, marginTop: 6 }}>{mode.desc}</Text>
-              </>;
-              const style = { padding: 16, borderRadius: 12, backgroundColor: COLORS.secondaryContainer, minHeight: 44 };
+              const content = <View style={{flex: 1}}>
+                <Text style={styles.modeName}>{mode.name}</Text>
+                <Text style={styles.modeDesc}>{gameRuleDescription(mode)}</Text>
+              </View>;
+              const style = styles.mode;
               return mode.game ? (
                 <Pressable key={mode.id} testID={`game-mode-row-${mode.id}`} accessibilityRole="button" accessibilityLabel={mode.name} style={style} onPress={() => {
                   setShowGameLibrary(false);
                   setSelectedGame(mode.game!);
-                }}>{content}</Pressable>
+                }}>{content}<ChevronRight size={16} color={COLORS.primary} /></Pressable>
               ) : <View key={mode.id} testID={`game-mode-row-${mode.id}`} style={style}>{content}</View>;
             })}
           </ScrollView>
@@ -735,7 +396,7 @@ export default function HomeScreen() {
                   </Text>
                 </View>
                 <Pressable
-                  testID="game-info-close"
+                  testID="game-info-close" accessibilityRole="button" accessibilityLabel="Close game details"
                   onPress={() => setSelectedGame(null)}
                   style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}
                 >

@@ -101,7 +101,7 @@ function computeAnalytics(contests: Contest[]): Analytics {
     for (const group of contest.groups) {
       for (const player of group.players) {
         const playedHoles = player.scores.filter((s) => s > 0);
-        if (playedHoles.length >= 9) {
+        if (playedHoles.length >= 9 && (contest.completionReason !== "ended_early" || playedHoles.length === contest.course.holes.length)) {
           const total = player.scores.reduce((a, s) => a + s, 0);
           const front = player.scores.slice(0, 9).reduce((a, s) => a + s, 0);
           const back = player.scores.slice(9).reduce((a, s) => a + s, 0);
@@ -329,10 +329,10 @@ function SectionLabel({ title }: { title: string }) {
   return (
     <Text
       style={{
-        fontSize: 9,
-        fontFamily: FONTS.bold,
+        fontSize: 12,
+        fontFamily: FONTS.semibold,
         color: COLORS.primary,
-        letterSpacing: 2,
+        letterSpacing: 1.1,
         textTransform: "uppercase",
         marginTop: 28,
         marginBottom: 10,

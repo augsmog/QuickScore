@@ -57,6 +57,11 @@ export class PartialImportSession {
   private draftToken: ReviewToken | null = null;
   /** Draft tokens that have already had `apply` invoked, so a reentrant retry can't repeat it. */
   private appliedTokens: Set<ReviewToken> = new Set();
+  private pending?: Promise<PartialImportSessionState>;
+
+  get pendingSave(): Promise<PartialImportSessionState> | undefined {
+    return this.pending;
+  }
 
   getState(): PartialImportSessionState {
     return cloneState(this.state);
@@ -73,6 +78,7 @@ export class PartialImportSession {
     this.generation += 1;
     this.state = { status: "empty" };
     this.draftToken = null;
+    this.pending = undefined;
   }
 
   /**
@@ -83,6 +89,7 @@ export class PartialImportSession {
   beginReview(accountId: string, context: PartialImportSessionContext): ReviewToken {
     if (accountId !== this.accountId) throw new Error("Review belongs to a different account");
     if (accountId !== context.accountId) throw new Error("Review context does not match the reviewing account");
+    if (this.pending) throw new Error("The reviewed scores are being saved");
     this.generation += 1;
     return this.generation;
   }
@@ -124,8 +131,8 @@ export class PartialImportSession {
   confirm(
     accountId: string,
     context: PartialImportSessionContext,
-    apply: (patch: readonly PartialImportCell[]) => void
-  ): PartialImportSessionState {
+    apply: (patch: readonly PartialImportCell[]) => unknown
+  ): PartialImportSessionState | Promise<PartialImportSessionState> {
     if (accountId !== this.accountId) throw new Error("Confirm belongs to a different account");
     if (context.accountId !== accountId) throw new Error("Confirm context does not match the confirming account");
     if (this.state.status === "confirmed" && contextEquals(this.state.context, context)) {
@@ -136,6 +143,7 @@ export class PartialImportSession {
       throw new Error("Draft context is stale; re-run review before confirming");
     }
     if (!this.state.result.ok) throw new Error("Cannot confirm a draft with unresolved blockers");
+    if (this.pending) return this.pending;
     const draftToken = this.draftToken;
     if (draftToken !== null && this.appliedTokens.has(draftToken)) {
       // apply() already ran for this exact draft (e.g. a reentrant beginReview mid-apply left
@@ -149,16 +157,21 @@ export class PartialImportSession {
     if (draftToken !== null) this.appliedTokens.add(draftToken);
     const patch = this.state.result.patch;
     const generationBeforeApply = this.generation;
-    apply(patch);
-    if (this.generation !== generationBeforeApply) {
-      // apply() itself invalidated this session (e.g. triggered setAccount/discard, or started a
-      // new review) -- honor that instead of resurrecting a confirmed state over it.
+    const finish = (): PartialImportSessionState => {
+      if (this.generation === generationBeforeApply) {
+        this.generation += 1;
+        this.state = { status: "confirmed", context: { ...context }, patch };
+        this.draftToken = null;
+      }
       return cloneState(this.state);
-    }
-    this.generation += 1;
-    this.state = { status: "confirmed", context: { ...context }, patch };
-    this.draftToken = null;
-    return cloneState(this.state);
+    };
+    const write = apply(patch);
+    if (!(write instanceof Promise)) return finish();
+    const pending = write.then(finish).finally(() => {
+      if (this.pending === pending) this.pending = undefined;
+    });
+    if (this.generation === generationBeforeApply) this.pending = pending;
+    return pending;
   }
 
   /** Explicit discard (user abandons the flow). Ordinary Back/Cancel must not call this. */
@@ -166,5 +179,6 @@ export class PartialImportSession {
     this.generation += 1;
     this.state = { status: "empty" };
     this.draftToken = null;
+    this.pending = undefined;
   }
 }

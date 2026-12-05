@@ -1,7 +1,3 @@
-// Native screenshot of the fix branch (iPhone 17 Pro simulator, 27 Nov, guest): below the Game
-// Modes chips Home was blank down to the tab bar. With no active game and no finished round the
-// two round sections render nothing. Decision: say so. An empty state takes their place, telling
-// a new user what will appear there. It adds no button: the two ways to start are in the hero.
 const fs = require('node:fs');
 const home = fs.readFileSync('app/(tabs)/index.tsx', 'utf8');
 
@@ -12,9 +8,10 @@ test('Home shows a rounds empty state only when there is no active game and no f
   expect(guard).toContain('activeContests.length === 0 && completedContests.length === 0 && (');
 });
 
-test('it sits after Game Modes, where the blank space was, inside the scroll view', () => {
+test('empty rounds stay near the create actions, above the full game catalog', () => {
   const at = home.indexOf('testID="home-rounds-empty"');
-  expect(at).toBeGreaterThan(home.indexOf('{/* ── Game Modes ── */}'));
+  expect(home.indexOf('testID="home-new-contest"')).toBeLessThan(at);
+  expect(at).toBeLessThan(home.indexOf('testID="home-see-all-modes"'));
   expect(at).toBeLessThan(home.indexOf('</ScrollView>'));
 });
 

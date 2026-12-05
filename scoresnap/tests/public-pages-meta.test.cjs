@@ -3,11 +3,13 @@ const path = require('node:path');
 const cp = require('node:child_process');
 const root = path.resolve(__dirname,'..');
 const crypto = require('node:crypto');
-// SHA-256 of body HTML and headers extracted from reviewed main 501bdae.
-// Pinned digests also work in shallow CI checkouts.
-// site/index.html: re-pinned 2026-11-28 for the "Join a round" box (owner decision 15, AUG-1601).
-// Support, privacy and terms are unchanged from 501bdae.
-const baseline = {"site/index.html": "061ee9286d6a6bb5ca2e19bdbf0c6b3fee3519daeef0f47ad718157ec80a796e", "site/support/index.html": "cc9605e264300ca136bdac55772a795570366da0c39e67dc5e8945d28854d746", "site/privacy/index.html": "46f6abeb46370043f6b9184b03d19059ffaf1beb1ade2190068a8efef390b7e2", "site/terms/index.html": "c40452d9f332c61ae6655e39248b6495c4b5020986f8dc19c6fb2612c0af7e2f"};
+// Body pins include public actions, account deletion instructions and policy copy.
+const baseline = {
+  "site/index.html": "d7cd373dcdbc257a95baef6353fb166ef97dc82b9bff43f92fbfe004d73b5140",
+  "site/support/index.html": "6bd8904b546f9a94782145e073dd9bc70ae2b521ae53b4113c0eb3bb1dbe9be0",
+  "site/privacy/index.html": "5be992a4f00bfbbcbab582b9b99e7fdee4fc9beaaa2de691d61ad61f21546a27",
+  "site/terms/index.html": "e1ca5bf30397c483bdd21d234cb33eb40dd5092af8916c2d755078b45c334deb"
+};
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');
 const routes = ['', 'support','privacy','terms'];
 const file = route => `site/${route ? route+'/' : ''}index.html`;

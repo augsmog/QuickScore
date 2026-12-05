@@ -9,7 +9,7 @@ import { outboxStorage } from '../db/outbox-storage';
 import { CROSS_DEVICE_SHARING_ENABLED } from '../config/features';
 import { REAL_AUTH_CONFIGURED } from '../config/auth';
 import { anonymousSignInOptions } from './captcha';
-import { scoreOutbox, type ScoreDraft, type Receipt } from './score-outbox';
+import { scoreOutbox, type ScoreDraft, type Receipt, type QueuedScore } from './score-outbox';
 import { onlineClient } from './online-client';
 import { useOnlineStore } from '../stores/online-store';
 
@@ -30,7 +30,25 @@ export const client = onlineClient(async (name, args) => {
     if (!store.getState().contests.some((c: { id: string }) => c.id === id)) {
       store.setState((state: { contests: unknown[] }) => ({ contests: [...state.contests, require('./restore-owner-contest').restoreOwnerContest(snapshot)] }));
     } else {
-      store.setState((state: { contests: import('../stores/contest-store').Contest[] }) => ({ contests: state.contests.map(c => c.id === id && c.remoteRestored ? { ...require('./scorecard-overlay').overlayScorecard(c, snapshot), joinCode: require('./owner-invite').snapshotOwnerInviteCode(id, snapshot), games: snapshot.games, gameConfig: snapshot.game_settings?.gameConfig, betUnit: snapshot.game_settings?.betUnit ?? c.betUnit, hasTeams: snapshot.game_settings?.hasTeams ?? c.hasTeams } : c) }));
+      store.setState((state: { contests: import('../stores/contest-store').Contest[] }) => ({
+        contests: state.contests.map(c => {
+          if (c.id !== id) return c;
+          if (c.remoteRestored) return { ...require('./scorecard-overlay').overlayScorecard(c, snapshot),
+            joinCode: require('./owner-invite').snapshotOwnerInviteCode(id, snapshot), games: snapshot.games,
+            gameConfig: snapshot.game_settings?.gameConfig, betUnit: snapshot.game_settings?.betUnit ?? c.betUnit,
+            hasTeams: snapshot.game_settings?.hasTeams ?? c.hasTeams };
+          if (snapshot.capabilities?.ended_early_at || snapshot.capabilities?.resumed_at) {
+            if (c.remoteLifecycleRevision === snapshot.revision ||
+                (c.status === 'active' && c.onlineResumeGeneration === snapshot.capabilities.resumed_at && !snapshot.completed)) return c;
+            return require('./scorecard-overlay').overlayScorecard(c, snapshot);
+          }
+          // An authorized host may recover the canonical kind even after a restart on a different app version.
+          const kind = snapshot.capabilities?.event_kind;
+          if (kind && c.eventKind !== 'tournament' && c.eventKind !== kind)
+            return { ...c, eventKind: kind, onlineSharingAttempted: true };
+          return c;
+        }),
+      }));
     }
   } else if (!membership) {
     const store = require('../stores/contest-store').useContestStore;
@@ -157,6 +175,29 @@ async function runWriter<T>(work: () => Promise<T>): Promise<T> {
 export async function queueOnlineScore(draft: ScoreDraft, expectedVersion: number, localEdit?: string, localCell?: string) {
   return writer(async () => (await box()).enqueue(draft, expectedVersion, localEdit, localCell));
 }
+
+/** Persist the entire scan once under the reviewing actor before the UI acknowledges it. */
+export async function queueReviewedScores(actor: string, scores: QueuedScore[], apply: () => void) {
+  const epoch = generation;
+  await writer(async () => {
+    const outbox = await box(actor);
+    if (epoch !== generation || persistGate.suppressed) throw Error('Account changed.');
+    if (scores.length) await outbox.enqueueReviewed(scores);
+    if (epoch !== generation || persistGate.suppressed) throw Error('Account changed.');
+    apply();
+  });
+  if (!scores.length) return;
+  const contestId = scores[0].draft.contest_id;
+  void replayOnlineScores(actor).then(async () => {
+    if (epoch !== generation || persistGate.suppressed) return;
+    const event = useOnlineStore.getState().events[contestId];
+    if (!event) return;
+    if (event.membership.role === 'host') await client.rejoinHost(contestId);
+    else await client.rejoin(contestId);
+  }).catch(() => {
+    if (epoch === generation) useOnlineStore.setState({ error: 'Open Online sync to check the reviewed scores and retry if needed.' });
+  });
+}
 export async function replayOnlineScores(expectedActor?: string) {
   if (!onlineEnabled) return;
   // No anonymous signup just because a timer fires.
@@ -234,3 +275,72 @@ export const tournament = {
   submit: (id: string, round: string, group: string) => writer(() => completion.submit(id, round, group)),
   finalize: (id: string) => writer(() => completion.finalize(id)),
 };
+
+async function assertLifecycleOwner(actorId: string) {
+  const { data, error } = await supabase.auth.getSession();
+  if (error || !data.session || data.session.user.is_anonymous || data.session.user.id !== actorId)
+    throw Error('Sign in as the organizer and reconnect to change this shared round.');
+}
+
+/** End a shared ordinary round against a fresh owner snapshot inside the score-writer lock. */
+export function endOnlineOrdinaryRound(contest: import('../stores/contest-store').Contest, actorId: string) {
+  return writer(async () => {
+    await assertLifecycleOwner(actorId);
+    const snapshot = (await client.rejoinHost(contest.id)).snapshot;
+    if (snapshot.capabilities.event_kind !== 'ordinary')
+      throw Error('This server has not confirmed an ordinary round. Use the existing completion process.');
+    const { overlayScorecard, hasUnconfirmedLocalStrokes } = await import('./scorecard-overlay');
+    if (snapshot.capabilities.ended_early_at) return {
+      contest: overlayScorecard(contest, snapshot), endedAt: snapshot.capabilities.ended_early_at,
+    };
+    if (snapshot.capabilities.can_resume_early_end !== true)
+      throw Error('This server needs the resume update before this app can end a round.');
+    if ((contest.onlineResumeGeneration ?? null) !== (snapshot.capabilities.resumed_at ?? null))
+      throw Error('This round was resumed elsewhere. Review the current card before ending it.');
+    if (snapshot.completed) throw Error('This round has already been finalized.');
+    if (!snapshot.capabilities.enabled) throw Error('Reconnect online scoring before ending the round.');
+    const pending = (await (await box()).inspect()).entries.some(entry => entry.draft.contest_id === contest.id);
+    if (pending || Object.keys(contest.onlineEdits ?? {}).length || hasUnconfirmedLocalStrokes(contest, snapshot))
+      throw Error('Sync this device’s scores and resolve any conflicts before ending the round.');
+    await assertLifecycleOwner(actorId);
+    const { data, error } = await supabase.rpc('end_resumable_casual_round', {
+      contest_id: contest.id, expected_revision: snapshot.revision,
+    });
+    if (error || data?.status !== 'ended' || typeof data.ended_at !== 'string' || !Number.isSafeInteger(data.revision))
+      throw Error('The server did not confirm the end. Refresh scores and try again.');
+    await assertLifecycleOwner(actorId);
+    const closedSnapshot = { ...snapshot, completed: true, revision: data.revision,
+      capabilities: { ...snapshot.capabilities, ended_early_at: data.ended_at, enabled: false } };
+    useOnlineStore.getState().repair(contest.id, { role: 'host', status: 'approved', player_id: null }, closedSnapshot);
+    return { contest: overlayScorecard(contest, closedSnapshot), endedAt: data.ended_at as string };
+  });
+}
+
+export function resumeOnlineOrdinaryRound(contest: import('../stores/contest-store').Contest, actorId: string) {
+  return writer(async () => {
+    await assertLifecycleOwner(actorId);
+    const snapshot = (await client.rejoinHost(contest.id)).snapshot;
+    const cap = snapshot.capabilities;
+    if (cap.event_kind !== 'ordinary' || !contest.endedAt)
+      throw Error('The server has not confirmed an ordinary round that ended early.');
+    const { overlayScorecard } = await import('./scorecard-overlay');
+    if (!snapshot.completed && cap.last_early_end_at === contest.endedAt && cap.resumed_at)
+      return { contest: overlayScorecard(contest, snapshot), resumedAt: cap.resumed_at };
+    if (!snapshot.completed || cap.ended_early_at !== contest.endedAt)
+      throw Error('The status of this round changed. Refresh its scorecard before continuing.');
+    await assertLifecycleOwner(actorId);
+    const { data, error } = await supabase.rpc('resume_casual_round', {
+      contest_id: contest.id, expected_ended_at: contest.endedAt, expected_revision: snapshot.revision,
+    });
+    if (error || data?.status !== 'active' || data.previous_ended_at !== contest.endedAt ||
+        typeof data.resumed_at !== 'string' || !Number.isSafeInteger(data.revision))
+      throw Error('The server did not confirm the resume. Reconnect and try again.');
+    await assertLifecycleOwner(actorId);
+    // The server raises every cell version on resume. Fetch those actual versions before enabling new edits.
+    const fresh = (await client.rejoinHost(contest.id)).snapshot;
+    if (fresh.completed || fresh.capabilities.resumed_at !== data.resumed_at ||
+        fresh.capabilities.last_early_end_at !== contest.endedAt || fresh.revision < data.revision)
+      throw Error('This round changed again. Refresh the scorecard.');
+    return { contest: overlayScorecard(contest, fresh), resumedAt: data.resumed_at as string };
+  });
+}

@@ -14,8 +14,8 @@ const base=process.env.BASE_URL||'http://127.0.0.1:8092';
 // Optional independent capture auditor; preserve ALL findings, including other tickets.
 const auditor=process.env.CAPTURE_AUDITOR?await import(pathToFileURL(process.env.CAPTURE_AUDITOR)):null;
 for(const profileName of ['iphone-se','iphone-15-pro','iphone-pro-max']) {
-  test(`Home mode visible targets and clipped-chip reveal: ${profileName}`,async t=>{
-    const browser=await chromium.launch();t.after(()=>browser.close());
+  test(`Home catalog targets and vertical reveal: ${profileName}`,async t=>{
+    const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});t.after(()=>browser.close());
     const context=await browser.newContext({viewport:getSafeAreaProfile(profileName),serviceWorkers:'block'});
     await containOffline(context,base);
     // Match the capture harness's simulated native safe-area environment.
@@ -38,7 +38,7 @@ for(const profileName of ['iphone-se','iphone-15-pro','iphone-pro-max']) {
     fs.mkdirSync(dir,{recursive:true});
     const evidence={profileName,journey:'J-home-create-cancel',captures:[]};
     t.after(()=>fs.writeFileSync(path.join(dir,'geometry.json'),JSON.stringify(evidence,null,2)));
-    const chip=name=>page.getByText(name,{exact:true}).locator('..');
+    const row=name=>page.getByRole('button',{name,exact:true});
     async function capture(label,{chips=true}={}) {
       const targets=chips?await homeModeTargets(page):[];
       const screenshot=path.join(dir,`${label}.png`);
@@ -49,30 +49,33 @@ for(const profileName of ['iphone-se','iphone-15-pro','iphone-pro-max']) {
     }
     await setup(context,page,{fixture:'fresh-context-v1',start:'home'},base);
     assert.equal((await contests(page)).length,0);
-    const entry=await capture('entry'),clipped=entry.find(r=>r.name===names[3]);
-    assert(clipped.width<clipped.rawWidth,'fixture must exercise horizontal clipping');
+    const entry=await capture('entry');
+    assert(entry.every(r=>r.rawWidth>getSafeAreaProfile(profileName).width/2),'catalog rows span the page');
     await page.getByTestId('home-new-contest').click();await ready(page,'create');await capture('create',{chips:false});
     await page.getByPlaceholder('Your name').fill('Unsubmitted');await capture('edit',{chips:false});
     await page.getByTestId('new-contest-back').click();await ready(page,'home');
     assert.equal((await contests(page)).length,0);await capture('cancel-home');
-    // Negative rendered fixture: a transient scroll position exposing a sliver
-    // must fail the same gate. Restore native snapping before positive reveal.
-    const scroller=await chip(names[0]).evaluateHandle(el=>{
-      for(let a=el.parentElement;a;a=a.parentElement)
-        if(a.scrollWidth>a.clientWidth&&/auto|scroll/.test(getComputedStyle(a).overflowX))return a;
-      throw Error('mode row must be horizontally scrollable');
+    // Ensure the same geometry audit would catch a row rendered past the left edge.
+    const first=row(names[0]);
+    await first.scrollIntoViewIfNeeded();
+    const original=await first.evaluate(el=>{
+      const original=el.style.transform;
+      el.style.transform='translateX(-60px)';
+      return original;
     });
-    const snap=await scroller.evaluate((el,width)=>{
-      const prior=el.style.scrollSnapType;el.style.scrollSnapType='none';el.scrollLeft=width-20;return prior;
-    },entry[0].rawWidth);
-    await assert.rejects(()=>capture('clipped-negative'),/Stroke Play visible/);
-    await scroller.evaluate((el,snap)=>{el.scrollLeft=0;el.style.scrollSnapType=snap;},snap);
-    await page.waitForFunction(el=>el.scrollLeft===0,scroller);
-    await chip(names[3]).scrollIntoViewIfNeeded();
-    await scroller.dispose();
-    const revealed=await capture('revealed'),target=revealed.find(r=>r.name===names[3]);
-    assert.equal(target.width,target.rawWidth,'scroll must fully reveal the clipped chip');
-    await chip(names[3]).click();await page.getByTestId('game-info-sheet').waitFor({state:'visible'});
+    try {
+      const clipped=await homeModeTargets(page);
+      assert.throws(()=>assertHomeModeTargets(clipped,'clipped fixture'),/horizontally clipped/);
+    } finally {
+      await first.evaluate((el,value)=>{el.style.transform=value;},original);
+    }
+    const target=row(names[3]);
+    await target.scrollIntoViewIfNeeded();
+    const revealed=(await capture('revealed')).find(r=>r.name===names[3]);
+    assert.equal(revealed.width,revealed.rawWidth);
+    assert.equal(revealed.height,revealed.rawHeight);
+    assert(revealed.hit);
+    await target.click();await page.getByTestId('game-info-sheet').waitFor({state:'visible'});
     await capture('mode-open',{chips:false});
     assert(await page.getByTestId('game-info-sheet').getByText(names[3],{exact:true}).isVisible());
   });

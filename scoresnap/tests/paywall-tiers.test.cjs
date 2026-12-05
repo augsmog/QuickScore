@@ -57,14 +57,36 @@ function screenHarness(path,tier,contest=fixture(),td=true) {
  for(const depth of ['../..','../../..'])Object.assign(deps,{
   [depth+'/src/config/features']:{COURSE_SEARCH_ENABLED:false},[depth+'/src/config/auth']:{REAL_AUTH_CONFIGURED:false},[depth+'/src/stores/auth-store']:{useAuthStore:Object.assign(f=>f({user:null}),{getState:()=>({})})},[depth+'/src/ui/CourseSearch']:{__esModule:true,default:()=>null},
   'expo-crypto':{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},[depth+'/src/stores/scan-store']:{useScanStore:f=>f({tier})},[depth+'/src/services/entitlements']:e,[depth+'/src/ui/theme']:theme,[depth+'/src/engine/contest-validation']:{playHasStarted:c=>(c.rounds??[{groups:c.groups}]).some(r=>r.groups.some(g=>g.players.some(p=>p.scores.some(n=>n>0))))},[depth+'/src/engine/types']:types,[depth+'/src/ui/AnimatedPressable']:{AnimatedPressable:'Pressable'},
-  [depth+'/src/stores/contest-store']:{useContestStore:f=>f({contests:[contest],updateContest:save,addContest:save,addRound:save}),defaultCourse:()=>({name:'Course',holes:Array.from({length:18},(_,i)=>({num:i+1,par:4,hcp:i+1}))}),generateId:()=>String(Math.random())},
+  [depth+'/src/stores/contest-store']:{useContestStore:f=>f({contests:contest ? [contest] : [],updateContest:save,addContest:save,addRound:save}),defaultCourse:()=>({name:'Course',holes:Array.from({length:18},(_,i)=>({num:i+1,par:4,hcp:i+1}))}),generateId:()=>String(Math.random())},
  });
  const Screen=load(path,deps).default;
- return {render:()=>{cursor=refCursor=0;return Screen();},push,save,states};
+ const render = () => {
+  cursor = refCursor = 0;
+  let root = Screen();
+  // A route may wait for the store before mounting the form that owns its draft.
+  while (root && typeof root.type === 'function') root = root.type(root.props);
+  return root;
+ };
+ return {render,hydrate:value=>{contest=value;},push,save,states};
 }
 function nodes(n){if(!n||typeof n!=='object')return [];return Array.isArray(n)?n.flatMap(nodes):[n,...nodes(n.props?.children)];}
 function textOf(n){if(n==null)return '';if(typeof n!=='object')return String(n);if(Array.isArray(n))return n.map(textOf).join('');return textOf(n.props?.children);}
 function button(tree,label){const found=nodes(tree).find(n=>n.type==='Pressable'&&textOf(n).includes(label));expect(found).toBeDefined();return found;}
+test('an edit deep link waits for the saved round and preserves its premium game and recorded score for a free user',()=>{
+ const h=screenHarness('app/contest/[id]/edit.tsx','free',null);
+ expect(textOf(h.render())).toContain('Contest not found.');
+ expect(h.save).not.toHaveBeenCalled();
+ const c=fixture();
+ c.groups[0].players[0].scores[4]=5;
+ h.hydrate(c);
+ button(h.render(),'Save Changes').props.onPress();
+ expect(h.push).not.toHaveBeenCalled();
+ expect(h.save).toHaveBeenCalledTimes(1);
+ const [id, saved]=h.save.mock.calls[0];
+ expect(id).toBe(c.id);
+ expect(saved.games).toEqual(c.games);
+ expect(saved.groups).toMatchObject(c.groups);
+});
 test('actual edit picker gates adding premium games and groups; existing premium game remains saved',()=>{
  const c=fixture();c.groups=[c.groups[0]];c.rounds=undefined;c.isTournament=false;
  const h=screenHarness('app/contest/[id]/edit.tsx','free',c);let tree=h.render();

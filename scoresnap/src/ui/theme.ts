@@ -1,15 +1,16 @@
-// Sunday Ledger Design System
+// Clubhouse design system
 // Cream paper, forest accents, and Marcellus display type
 
 export const COLORS = {
+  pine: "#143C2E",
   // Tonal Foundation
   bg: "#FAF4E8",
-  surface: "#FFFFFF",
-  surfaceLowest: "#FFFFFF",
+  surface: "#FDF8EF",
+  surfaceLowest: "#FDF8EF",
   surfaceLow: "#FAF4E8",
-  surfaceMid: "#F3ECDD",
-  surfaceHigh: "#F3ECDD",
-  surfaceHighest: "#E7EEE6",
+  surfaceMid: "#F2ECDD",
+  surfaceHigh: "#F2ECDD",
+  surfaceHighest: "#E7EBDE",
 
   // Primary (Forest)
   primary: "#175C3A",
@@ -19,42 +20,42 @@ export const COLORS = {
   primaryDim: "#175C3A",
 
   // Text
-  text: "#17251E",
-  textDim: "#5E6257",
-  onSurfaceVariant: "#5E6257",
+  text: "#22392E",
+  textDim: "#536155",
+  onSurfaceVariant: "#536155",
 
   // Semantic
-  error: "#A3261B",
-  errorContainer: "#A3261B",
-  warn: "#9A4A12",
-  warnContainer: "#FFF0CC",
+  error: "#763F49",
+  errorContainer: "#763F49",
+  warn: "#785026",
+  warnContainer: "#F6ECD6",
   gold: "#8A6A00",
   silver: "#62665F",
   bronze: "#88552A",
 
   // Secondary
-  secondary: "#5E6257",
-  secondaryContainer: "#E7EEE6",
+  secondary: "#536155",
+  secondaryContainer: "#E7EBDE",
 
   // Tertiary
-  tertiary: "#9A4A12",
-  tertiaryContainer: "#F3ECDD",
+  tertiary: "#785026",
+  tertiaryContainer: "#F2ECDD",
 
   // Paper rules and borders
   sheetBorder: "rgba(23,92,58,0.30)",
-  sheetScrim: "rgba(23,28,24,0.28)",
-  outline: "#E3D9C6",
-  outlineVariant: "#E3D9C6",
+  sheetScrim: "rgba(15,38,28,0.56)",
+  outline: "#CDC7B8",
+  outlineVariant: "#CDC7B8",
 
   // Legacy aliases (for gradual migration)
   accent: "#175C3A",
   accentDim: "#175C3A",
   accentGlow: "rgba(23,92,58,0.10)",
-  card: "#FFFFFF",
+  card: "#FDF8EF",
   cardHover: "#FAF4E8",
-  border: "#E3D9C6",
-  inputBg: "#FFFFFF",
-  danger: "#A3261B",
+  border: "#CDC7B8",
+  inputBg: "#FDF8EF",
+  danger: "#763F49",
   purple: "#70408D",
   blue: "#245C98",
 } as const;
@@ -81,12 +82,12 @@ export function scoreName(strokes: number, par: number): string {
 
 export const RANK_COLORS = [COLORS.gold, COLORS.silver, COLORS.bronze] as const;
 
-// No small radii — minimum 12px per design system
+// Controls, cards and sheets share a restrained corner scale.
 export const RADII = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
+  sm: 4,
+  md: 6,
+  lg: 8,
+  xl: 12,
   full: 9999,
 } as const;
 

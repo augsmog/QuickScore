@@ -8,7 +8,7 @@ SnapScore is operated by John August Jones ("we", "us"). For privacy questions o
 
 SnapScore handles the account information you supply, such as your name and email address. When you create an account or sign in, Supabase processes account sign-up and sign-in, including email/password credentials or identity-provider tokens (for example Sign in with Apple or Google). On iOS and Android the sign-in session is stored with the device's secure storage; on the web it is stored in the browser's localStorage. The app also keeps a copy of your session, a user profile and a few app flags in the app's local storage on your device. Builds that run offline, or without accounts, keep a local profile on the device instead.
 
-SnapScore stores golf-round information such as player names, scores, courses, groups, selected games and game settings on your device. When you use tournament features, round and player information and score updates are sent to Supabase. This information is used for scoring and settlement calculations. Only enter other people's information when you have their permission to do so.
+SnapScore stores golf-round information such as player names, scores, courses, groups, selected games and game settings on your device. When you share a round online or use tournament features, round and player information and score updates are sent to Supabase. This information is used for scoring and settlement calculations. Only enter other people's information when you have their permission to do so.
 
 ## Scorecard photos and AI processing
 
@@ -22,7 +22,7 @@ If you turn on live scoreboard sharing, the app sends a scoreboard snapshot to S
 
 ## Diagnostics
 
-SnapScore uses Sentry to report errors, logs, performance traces and session replays so we can find and fix problems. Sentry may receive device and app details, the screens and actions leading up to an error, network request information, and identifiers associated with your use of the app. Performance traces are collected for a sample of sessions (about 20%), session replays for a sample of sessions (about 10%), and a replay may be captured when an error occurs. Session replays mask on-screen text and images by default. Sentry is turned off on public shared-scoreboard pages.
+On builds that enable full diagnostics, SnapScore uses Sentry to report errors, logs, performance traces and session replays so we can find and fix problems. Builds with cross-device joining keep these diagnostics off or limit them to crash reporting, without session replays, tracing or logs. Sentry may receive device and app details, the screens and actions leading up to an error, network request information, and identifiers associated with your use of the app. Performance traces are collected for a sample of sessions (about 20%), session replays for a sample of sessions (about 10%), and a replay may be captured when an error occurs. Session replays mask on-screen text and images by default. Sentry is turned off on public shared-scoreboard pages.
 
 ## Analytics
 
@@ -30,7 +30,7 @@ SnapScore uses PostHog to understand how the app is used so we can improve it. P
 
 On the mobile app, PostHog records standard app-lifecycle events (such as the app being installed, updated, opened, or moved to the foreground or background) and a small set of named product events: creating a contest, finalizing a round, completing a subscription purchase, processing a scanned scorecard, importing scores, and creating a quick settlement. Each of those events carries only values such as the number of players or groups, the game modes selected, whether a round is part of a tournament, the subscription tier and billing period chosen, and how many scanned items were low-confidence. SnapScore also sends a few structured app logs to PostHog that record the same kinds of counts and flags. Automatic crash and exception capture in PostHog is turned off; error and crash reporting is handled by Sentry as described above.
 
-On the web app, PostHog is configured to be personless and anonymous: it does not record your IP address, does not automatically capture clicks or page views, and session recording is disabled. It sends a short, fixed list of events (opening the app, viewing a screen from a set list of screen names, starting and completing a scorecard scan with its duration and success flag, tapping share, and showing an error with a short error code). Web address and referrer details are dropped before the event is sent.
+The guest-only website for player links and spectator scoreboards disables PostHog analytics. On other web builds where analytics are enabled, PostHog is configured to be personless and anonymous: it does not record your IP address, does not automatically capture clicks or page views, and session recording is disabled. It sends a short, fixed list of events (opening the app, viewing a screen from a set list of screen names, starting and completing a scorecard scan with its duration and success flag, tapping share, and showing an error with a short error code). Web address and referrer details are dropped before the event is sent.
 
 When a scorecard photo is read in the cloud, the processing function sends PostHog only anonymous processing metrics (whether it succeeded, how long it took, and how many players and scores were read). The scorecard image and any text read from it never enter analytics.
 
@@ -59,7 +59,7 @@ SnapScore does not show ads and does not include advertising SDKs.
 
 ## Retention and deletion
 
-Round and account records stored on your device stay there until the app's storage is cleared or you remove them in the app. Deleting a contest removes it from your device. The Delete Account control in Settings currently clears your contests, sign-in details, settings and onboarding status on that device, then signs you out. It does not delete your account or data on SnapScore's servers, and it does not clear every local item, such as your scan count, queued tournament updates and saved chat identifiers. Signing out does not delete server data either.
+Round and account records stored on your device stay there until the app's storage is cleared or you remove them in the app. Deleting a contest removes it from your device. On builds that support server account deletion, Delete Account in Settings requests deletion of your signed-in account and associated server records. Local account data is cleared only after the server confirms deletion. Offline-only builds clear the local profile on that device. If your build only clears local data, or you cannot complete deletion in the app, use the email request below. Signing out does not delete server data either.
 
 SnapScore does not have a set retention or deletion schedule for server records, service-provider request data or logs, image caches, or backups. This policy does not promise complete deletion, a deletion deadline, or automatic expiry of images.
 

@@ -14,7 +14,7 @@ test('final listing and settlement omit superseded launch copy', () => {
 });
 test('approved Pro-dormant listing and Terms copy match the generated Terms page', () => {
  const listing = 'Everything for your round is free — 50+ game modes, settle-up, stats and scorecard scanning are all included. Hosting a multi-round, multi-group tournament uses the Tournament Director plan.';
- const terms = 'The App is free to use, including the in-app games and scorecard scanning. The App offers a paid subscription ("SnapScore Tournament Director") that lets a host run multi-round, multi-group tournaments; players join and score for free.';
+ const terms = 'The App is free to use, including the in-app games and scorecard scanning. Where available, a paid SnapScore Tournament Director subscription lets a host run multi-round, multi-group tournaments. Players join and score for free. Builds without a paid plan do not offer a subscription purchase.';
  expect(read('docs/APP_STORE_LISTING.md')).toContain(listing);
  expect(read('docs/APP_STORE_LISTING.md')).not.toContain('Free includes core games and 3 scans a month.');
  expect(read('docs/terms-of-service.md')).toContain(terms);

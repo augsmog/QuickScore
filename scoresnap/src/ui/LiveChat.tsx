@@ -8,7 +8,9 @@ import { View, Text, TextInput, Pressable } from 'react-native';
 import { postMessage, loadChatName, saveChatName, removeMessage } from '../services/live-chat';
 import { CHAT_POLL_MS } from '../services/live-chat-model';
 const text = { fontFamily: FONTS.regular, color: COLORS.text, fontSize: 16, lineHeight: 26 };
-const input = { fontFamily: FONTS.regular, color: COLORS.text, borderColor: COLORS.border, borderWidth: 1, padding: 10, borderRadius: 6 };
+const input = { minHeight: 48, backgroundColor: COLORS.surface, fontFamily: FONTS.regular, color: COLORS.text, borderColor: COLORS.textDim, borderWidth: 1, padding: 10, borderRadius: 6 };
+const chatButton = { minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 8, backgroundColor: COLORS.primary } as const;
+const chatButtonText = { ...text, fontFamily: FONTS.semibold, color: COLORS.onPrimary };
 export function LiveChat({ token }: { token: string }) {
   const [messages, setMessages] = useState<ModeratedMessage[]>([]);
   const [name, setName] = useState('');
@@ -68,12 +70,12 @@ export function LiveChat({ token }: { token: string }) {
     {!!(pollError || error) && <Text accessibilityRole="alert" style={text}>{pollError || error}</Text>}
     {ready && (!name ? <>
       <TextInput accessibilityLabel="Chat display name" placeholder="Display name (1–30 characters)" placeholderTextColor={COLORS.textDim} value={draftName} onChangeText={setDraftName} style={input} />
-      <Pressable accessibilityRole="button" disabled={busy || !readable} onPress={join}><Text style={text}>Join chat</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={busy || !readable} onPress={join} style={[chatButton, (busy || !readable) && { opacity: .55 }]}><Text style={chatButtonText}>Join chat</Text></Pressable>
     </> : <>
       <Text style={text}>Chatting as {maskChatText(name)}</Text>
       <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }} disabled={busy} onPress={() => { setDraftName(name); setName(""); }}><Text style={text}>Change display name</Text></Pressable>
       <TextInput accessibilityLabel="Chat message" placeholder="Message (1–500 characters)" placeholderTextColor={COLORS.textDim} value={body} onChangeText={setBody} editable={!busy && readable} multiline style={input} />
-      <Pressable accessibilityRole="button" disabled={busy || cooldown || !readable} onPress={send}><Text style={text}>{cooldown ? 'Wait 30 seconds' : busy ? 'Sending…' : 'Send message'}</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={busy || cooldown || !readable} onPress={send} style={[chatButton, (busy || cooldown || !readable) && { opacity: .55 }]}><Text style={chatButtonText}>{cooldown ? 'Wait 30 seconds' : busy ? 'Sending…' : 'Send message'}</Text></Pressable>
     </>)}
   </View>;
 }

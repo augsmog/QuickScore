@@ -1,13 +1,15 @@
 import { SafeScreen } from "../../src/ui/SafeScreen";
-import { useMemo, useState, useRef, useEffect } from "react";
+import { useCallback, useMemo, useState, useRef, useEffect } from "react";
 import { View, Text, Pressable, ScrollView, TextInput } from "react-native";
-import { useRouter, useLocalSearchParams } from "expo-router";
+import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { X, Check, AlertTriangle } from "lucide-react-native";
 import { COLORS, FONTS, TYPOGRAPHY, RADII, GLOW } from "../../src/ui/theme";
 import { useContestStore } from "../../src/stores/contest-store";
 import type { ContestGroup } from "../../src/stores/contest-store";
 import { useAuthStore } from "../../src/stores/auth-store";
-import { parseReviewData, autoMatchPlayers, grossScore, fullHoles } from "../../src/services/ocr-review";
+import { useOnlineStore } from "../../src/stores/online-store";
+import { overlayScorecard } from "../../src/services/scorecard-overlay";
+import { parseReviewData, autoMatchPlayers, grossScore, fullHoles, scorecardScanContext } from "../../src/services/ocr-review";
 import type { ScannedPlayer } from "../../src/services/score-parser";
 import { buildPartialImport, MIN_PARTIAL_IMPORT_CONFIDENCE } from "../../src/services/partial-import";
 import type { PartialImportTarget } from "../../src/services/partial-import";
@@ -68,6 +70,15 @@ function cellKey(rowIndex: number, hole: number): string {
   return `${rowIndex}:${hole}`;
 }
 
+function saveFailure(reason: string) {
+  return reason.startsWith("Shared scan: ") ? reason.slice("Shared scan: ".length) : COPY.failure;
+}
+
+function currentContest(contestId: string) {
+  const saved = useContestStore.getState().contests.find(c => c.id === contestId);
+  return saved && overlayScorecard(saved, useOnlineStore.getState().events[contestId]?.snapshot);
+}
+
 export default function ScanPartialReviewScreen() {
   const router = useRouter();
   const { contestId, groupId: groupIdParam, scanData, sourceContext } = useLocalSearchParams<{
@@ -80,7 +91,9 @@ export default function ScanPartialReviewScreen() {
   const auth = useAuthStore();
   const accountId = accountKey(auth);
   const applyReviewedPartialImport = useContestStore((s) => s.applyReviewedPartialImport);
-  const storedContest = useContestStore((s) => s.contests.find((c) => c.id === contestId));
+  const savedContest = useContestStore((s) => s.contests.find((c) => c.id === contestId));
+  const snapshot = useOnlineStore(s => contestId ? s.events[contestId]?.snapshot : undefined);
+  const storedContest = useMemo(() => savedContest && overlayScorecard(savedContest, snapshot), [savedContest, snapshot]);
   const activeRound = storedContest?.isTournament
     ? storedContest.rounds?.find((r) => r.number === storedContest.currentRound)
     : undefined;
@@ -93,12 +106,13 @@ export default function ScanPartialReviewScreen() {
   );
   const group = groups.find((g) => g.id === groupId) ?? null;
 
-  const draftKey = contestId && groupId ? JSON.stringify([accountId, contestId, roundId, groupId, scanData]) : null;
+  const currentContext = scorecardScanContext(accountId, contestId, roundId, storedContest);
+  const draftKey = contestId && groupId ? JSON.stringify([currentContext, groupId, scanData]) : null;
   const entryContext = useRef({ accountId, contestId, roundId });
   const attemptedPatch = useRef<string | null>(null);
   const contextCurrent = entryContext.current.accountId === accountId &&
     entryContext.current.contestId === contestId && entryContext.current.roundId === roundId &&
-    sourceContext === JSON.stringify([accountId, contestId, roundId]);
+    sourceContext === currentContext;
 
 
   const { initialRows, parseError } = useMemo(() => {
@@ -145,6 +159,34 @@ export default function ScanPartialReviewScreen() {
   );
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saved, setSaved] = useState(() => Boolean(draftKey && sessionsByKey.get(draftKey)?.getState().status === "confirmed"));
+  const [saving, setSaving] = useState(false);
+  const activeView = useRef<object | null>(null);
+
+  useFocusEffect(useCallback(() => {
+    const view = {};
+    activeView.current = view;
+    const session = draftKey ? sessionsByKey.get(draftKey) : undefined;
+    const pending = session?.pendingSave;
+    setSaving(Boolean(pending));
+    // A user can leave and return while storage is writing. Observe that save without resubmitting or popping the new screen.
+    if (pending && draftKey) {
+      pending.then(state => {
+        if (activeView.current !== view) return;
+        setSaving(false);
+        setSaved(state.status === "confirmed");
+        if (state.status === "confirmed") draftsByKey.delete(draftKey);
+      }, error => {
+        if (activeView.current !== view) return;
+        setSaving(false);
+        attemptedPatch.current = null;
+        setSaveError(saveFailure(error instanceof Error ? error.message : ""));
+      });
+    } else if (draftKey && session?.getState().status === "confirmed") {
+      setSaved(true);
+      draftsByKey.delete(draftKey);
+    }
+    return () => { activeView.current = null; };
+  }, [draftKey]));
 
   useEffect(() => {
     const draft = draftKey ? draftsByKey.get(draftKey) : undefined;
@@ -187,6 +229,8 @@ export default function ScanPartialReviewScreen() {
   }
 
   function setCorrection(rowIndex: number, hole: number, text: string) {
+    // A malformed paste must invalidate any earlier confirmation without guessing a score.
+    const correction = /^\d*$/.test(text) ? text : "";
     setConfirmedCells(prev => {
       const next = new Set(prev);
       next.delete(cellKey(rowIndex, hole));
@@ -194,7 +238,7 @@ export default function ScanPartialReviewScreen() {
       return next;
     });
     setCorrections((prev) => {
-      const next = { ...prev, [cellKey(rowIndex, hole)]: text };
+      const next = { ...prev, [cellKey(rowIndex, hole)]: correction };
       persistDraft({ corrections: next });
       return next;
     });
@@ -277,21 +321,27 @@ export default function ScanPartialReviewScreen() {
   const mappingResolved = autoRows.every((row, i) => row.nameConfidence >= MIN_PARTIAL_IMPORT_CONFIDENCE || Boolean(manualMap[i]));
   const patchKey = result?.ok ? JSON.stringify(result.patch) : null;
   const canConfirm = contextCurrent && storedContest?.status === "active" && mappingResolved &&
-    result !== null && result.ok && result.complete && playedHoles.size > 0 && !saved && attemptedPatch.current !== patchKey;
+    result !== null && result.ok && result.complete && playedHoles.size > 0 && !saved && !saving && attemptedPatch.current !== patchKey;
 
   function handleCancel() {
+    if (saving) return;
+    activeView.current = null;
     router.back();
   }
 
   function handleConfirm() {
-    if (!canConfirm || !draftKey || !contestId || !group || !result || !result.ok || !result.complete) return;
+    if (!canConfirm || !draftKey || !contestId || !group || !result || !result.ok || !result.complete ||
+        attemptedPatch.current === patchKey || sessionsByKey.get(draftKey)?.pendingSave) return;
+    const view = activeView.current;
+    if (!view) return;
     // Read canonical identity/context at the event boundary: render closures may be stale.
     const latestAuth = useAuthStore.getState();
     const latestAccount = accountKey(latestAuth);
-    const latestContest = useContestStore.getState().contests.find(c => c.id === contestId);
+    const latestContest = currentContest(contestId);
     const latestRound = latestContest?.isTournament ? latestContest.rounds?.find(r => r.number === latestContest.currentRound) : undefined;
     const latestGroup = (latestRound?.groups ?? latestContest?.groups)?.find(g => g.id === group.id);
-    if (latestAccount !== accountId || latestContest?.status !== "active" ||
+    if (sourceContext !== scorecardScanContext(latestAccount, contestId, latestRound?.id ?? null, latestContest) ||
+        latestContest?.status !== "active" ||
         (latestRound?.id ?? null) !== roundId || !latestGroup || !course ||
         latestContest.isTournament && !latestRound) {
       setSaveError(COPY.failure);
@@ -301,7 +351,7 @@ export default function ScanPartialReviewScreen() {
       players: latestGroup.players.map(p => ({id:p.id,name:p.name,
         scores:Object.fromEntries(((latestRound?.course ?? latestContest.course).holes).map((h,i)=>[h.num,p.scores[i]]))})) });
     if (!fresh.ok || !fresh.complete || JSON.stringify(fresh.patch) !== patchKey) {
-      setSaveError(COPY.failure);
+      setSaveError(!fresh.ok && fresh.blockers.some(b => b.startsWith("Score conflict")) ? COPY.conflict : COPY.failure);
       return;
     }
     // Fence before calling the store, including reentrant callbacks and failed writes.
@@ -328,17 +378,31 @@ export default function ScanPartialReviewScreen() {
       setSaveError(COPY.failure);
       return;
     }
-    const outcome = confirmPartialImportToStore(session, accountId, context, {
+    const write = confirmPartialImportToStore(session, accountId, context, {
       applyReviewedPartialImport,
     });
-    if (outcome.ok) {
+    const receive = (outcome: Awaited<typeof write>) => {
+      const contest = currentContest(contestId);
+      const round = contest?.isTournament ? contest.rounds?.find(r => r.number === contest.currentRound) : undefined;
+      if (activeView.current !== view || sessionsByKey.get(draftKey) !== session ||
+          sourceContext !== scorecardScanContext(accountKey(useAuthStore.getState()), contestId, round?.id ?? null, contest) ||
+          contest?.status !== "active" || !(round?.groups ?? contest.groups).some(g => g.id === group.id)) return;
+      setSaving(false);
+      if (outcome.ok) {
+        setSaved(true);
+        setSaveError(null);
+        draftsByKey.delete(draftKey);
+        router.back();
+      } else {
+        if (write instanceof Promise) attemptedPatch.current = null;
+        setSaveError(saveFailure(outcome.error));
+      }
+    };
+    if (write instanceof Promise) {
+      setSaving(true);
       setSaveError(null);
-      setSaved(true);
-      draftsByKey.delete(draftKey);
-      router.back();
-      return;
-    }
-    setSaveError(COPY.failure);
+      void write.then(receive);
+    } else receive(write);
   }
 
   if (parseError || !contestId || !storedContest || !course || !contextCurrent || accountId === "signed-out" || storedContest.isTournament && !activeRound) {
@@ -397,6 +461,7 @@ export default function ScanPartialReviewScreen() {
                 key={hole}
                 testID={`partial-hole-${hole}`}
                 accessibilityRole="button"
+                disabled={saving}
                 onPress={() => togglePlayedHole(hole)}
                 style={{
                   minWidth: 44, minHeight: 44, borderRadius: RADII.md, alignItems: "center", justifyContent: "center",
@@ -423,6 +488,7 @@ export default function ScanPartialReviewScreen() {
                   key={p.id}
                   testID={`partial-map-${rowIndex}-${p.id}`}
                   accessibilityRole="button"
+                  disabled={saving}
                   onPress={() => setMapping(rowIndex, p.id)}
                   style={{
                     minHeight: 44, justifyContent: "center", paddingHorizontal: 10, paddingVertical: 6, borderRadius: RADII.sm,
@@ -442,8 +508,7 @@ export default function ScanPartialReviewScreen() {
                 const rawConfidence = hIdx >= 0 ? row.confidence[hIdx] : 0;
                 const key = cellKey(rowIndex, hole);
                 const needsReview = raw === null || rawConfidence < MIN_PARTIAL_IMPORT_CONFIDENCE;
-                const resolved = !needsReview || confirmedCells.has(key) ||
-                  (() => { const n = Number((corrections[key] ?? "").trim()); return Number.isSafeInteger(n) && n > 0; })();
+                const resolved = key in corrections ? grossScore(corrections[key]) !== null : !needsReview || confirmedCells.has(key);
                 return (
                   <View key={hole} style={{ width: 96, gap: 4 }}>
                     <Text style={{ color: COLORS.textDim, fontSize: 11 }}>{hole}</Text>
@@ -456,14 +521,16 @@ export default function ScanPartialReviewScreen() {
                           testID={`partial-cell-input-${key}`}
                           accessibilityLabel={`${row.name} (${row.matchedPlayerId ?? ""}), hole ${hole}`}
                           keyboardType="number-pad"
+                          editable={!saving}
                           value={corrections[key] ?? (raw === null ? "" : String(raw))}
                           onChangeText={(text) => setCorrection(rowIndex, hole, text)}
-                          style={{ borderWidth: 1, borderColor: COLORS.textDim, borderRadius: RADII.sm, padding: 8, color: COLORS.text }}
+                          style={{ minHeight: 44, borderBottomWidth: 1, borderColor: COLORS.textDim, backgroundColor: COLORS.inputBg, padding: 8, color: COLORS.text, fontFamily: FONTS.score, fontSize: 18 }}
                         />
                         {needsReview && raw !== null && (
                           <Pressable
                             testID={`partial-cell-confirm-${key}`}
                             accessibilityRole="button"
+                            disabled={saving}
                             onPress={() => confirmCell(rowIndex, hole)}
                             style={{ paddingVertical: 6, alignItems: "center", backgroundColor: COLORS.surfaceMid, borderRadius: RADII.sm }}
                           >
@@ -502,6 +569,7 @@ export default function ScanPartialReviewScreen() {
           <Pressable
             testID="partial-cancel"
             accessibilityRole="button"
+            disabled={saving}
             onPress={handleCancel}
             style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6, backgroundColor: COLORS.surfaceMid, borderRadius: RADII.lg, paddingVertical: 14 }}
           >
@@ -512,6 +580,7 @@ export default function ScanPartialReviewScreen() {
             testID="partial-confirm"
             accessibilityRole="button"
             disabled={!canConfirm}
+            accessibilityState={{ disabled: !canConfirm, busy: saving }}
             onPress={handleConfirm}
             style={{
               flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6,
@@ -521,7 +590,7 @@ export default function ScanPartialReviewScreen() {
           >
             <Check size={18} color={canConfirm ? COLORS.onPrimary : COLORS.textDim} />
             <Text style={{ color: canConfirm ? COLORS.onPrimary : COLORS.textDim, fontFamily: FONTS.bold }}>
-              {COPY.confirm}
+              {saving ? "Saving…" : COPY.confirm}
             </Text>
           </Pressable>
         </View>

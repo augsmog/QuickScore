@@ -107,7 +107,7 @@ function calcVariationSkins(players: Player[], course: Course, carryover: boolea
     const value = carried + unit * multiplier;
     const row = {hole:i+1,winner:members.map(p => p.name).join(" + "),value};
     skins.push(row);
-    if (config.validationRule && carried > 0 && i < 17) {
+    if (config.validationRule && carried > 0 && i + 1 < course.holes.length) {
       pending = {members,original:pot,award:value,row};
       row.winner = "Pending"; row.value = 0;
     } else award(members,value);

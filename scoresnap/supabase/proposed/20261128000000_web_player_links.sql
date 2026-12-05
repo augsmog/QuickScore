@@ -323,7 +323,7 @@ BEGIN
  IF cid IS NULL THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='INVALID_LINK'; END IF;
  SELECT * INTO c FROM public.contests WHERE id=cid;
  IF c.protocol<>1 THEN RAISE EXCEPTION USING ERRCODE='22023', MESSAGE='INVALID_LINK'; END IF;
- RETURN jsonb_build_object('contest_id',c.id,'name',c.name,'course',public.sync_course(c.course),'protocol',c.protocol,'revision',c.sync_revision,'completed',c.status='completed','games',c.sync_games,'game_settings',c.sync_game_settings,'id_map','[]'::jsonb,
+ RETURN jsonb_strip_nulls(jsonb_build_object('ended_early_at',to_jsonb(c)->'ended_early_at')) || jsonb_build_object('contest_id',c.id,'name',c.name,'course',public.sync_course(c.course),'protocol',c.protocol,'revision',c.sync_revision,'completed',c.status='completed','games',c.sync_games,'game_settings',c.sync_game_settings,'id_map','[]'::jsonb,
  'rounds',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',r.id,'number',r.round_number,'name',r.name,'date',r.date,
  'course',public.sync_course(coalesce(r.course_data,c.course)), 'assignment_revision',r.assignment_revision,
  'groups',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',g.id,'name',g.name,'sort_order',g.sort_order) ORDER BY g.sort_order,g.id),'[]'::jsonb) FROM public.contest_groups g WHERE g.contest_id=c.id AND g.round_id=r.id),

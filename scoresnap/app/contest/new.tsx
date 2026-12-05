@@ -3,13 +3,15 @@ import { SafeScreen } from "../../src/ui/SafeScreen";
 import * as Crypto from 'expo-crypto';
 import { COURSE_SEARCH_ENABLED } from "../../src/config/features";
 import { REAL_AUTH_CONFIGURED } from "../../src/config/auth";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { clearContestDraft, useDraftField } from "../../src/stores/contest-draft";
 import {
   View,
   Text,
   Dimensions,
   ScrollView,
+  type ViewStyle,
+  type TextStyle,
   TextInput,
   Switch,
   KeyboardAvoidingView,
@@ -18,6 +20,7 @@ import {
 import { useRouter } from "expo-router";
 import {
   ChevronLeft,
+  Check,
   Plus,
   Minus,
   X,
@@ -41,6 +44,7 @@ import { canHostTournament, tdEnabled, tournamentControlsEnabled } from "../../s
 import CourseSearch from "../../src/ui/CourseSearch";
 import type { Course } from "../../src/engine/types";
 import type { TeeBox } from "../../src/services/course-api";
+import { gameRuleDescription } from "../../src/ui/copy";
 import {
   ALL_GAMES,
   isGameImplemented,
@@ -72,6 +76,17 @@ const {
 // own testID for runtime/web. On web the switch honours an explicit box, so size it
 // there to keep the real hit region >=44 (the sweep measures the control itself).
 const switchWebTarget = Platform.OS === "web" ? { width: SETUP_MIN_TARGET_PX, height: SETUP_MIN_TARGET_PX } : undefined;
+const gameLayout = {
+  eyebrow: { fontFamily: FONTS.semibold, fontSize: 12, color: COLORS.textDim, letterSpacing: 1.1, marginBottom: 5 },
+  sectionTitle: { fontFamily: FONTS.headline, fontSize: 24, letterSpacing: -.75, color: COLORS.text, marginTop: 17, marginBottom: 7 },
+  selection: { borderTopColor: COLORS.primary, borderTopWidth: 2 },
+  ledgerRow: { flexDirection: "row", alignItems: "center", borderBottomColor: "#CBC5B6", borderBottomWidth: 1, paddingVertical: 8, gap: 10 },
+  name: { fontFamily: FONTS.headline, fontSize: 18, lineHeight: 23, color: COLORS.text },
+  desc: { fontFamily: FONTS.regular, color: COLORS.textDim, fontSize: 14, lineHeight: 18, marginTop: 2 },
+  box: { width: 19, height: 19, borderWidth: 1, borderColor: "#879484", borderRadius: 3, alignItems: "center", justifyContent: "center" },
+  setting: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 7, paddingTop: 5 },
+  settingText: { fontFamily: FONTS.semibold, color: COLORS.text, fontSize: 15, flexGrow: 1 },
+} satisfies Record<string, ViewStyle | TextStyle>;
 import { posthog } from "../../src/config/posthog";
 import { posthogAppLogger } from "../../src/services/posthog-log";
 import { isCompactViewport } from "../../src/ui/compact-viewport";
@@ -105,6 +120,7 @@ export default function NewContestScreen() {
   const compactViewport = isCompactViewport(Dimensions.get("window"));
 
   const [step, setStep] = useState(0);
+  const scrollRef = useRef<ScrollView>(null);
   // Auto-generate contest name
   const dayName = new Date().toLocaleDateString("en-US", { weekday: "long" });
 
@@ -232,6 +248,7 @@ export default function NewContestScreen() {
         ? prev.filter((g) => g !== gameId)
         : [...prev.filter(g => !(["skins", "skins_carry"].includes(gameId) && ["skins", "skins_carry"].includes(g)) && !(["nassau", "nassau_press"].includes(gameId) && ["nassau", "nassau_press"].includes(g))), gameId]
     );
+    if (!selectedGames.includes(gameId)) scrollRef.current?.scrollTo({ y: 0, animated: false });
   };
 
   // Filter games by player count
@@ -246,9 +263,9 @@ export default function NewContestScreen() {
   const incompatibleGames = useMemo(
     () =>
       ALL_GAMES
-        .filter((g) => playerCount < g.minPlayers || playerCount > g.maxPlayers)
+        .filter((g) => !selectedGames.includes(g.id) && (playerCount < g.minPlayers || playerCount > g.maxPlayers))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [playerCount]
+    [playerCount, selectedGames]
   );
 
   // Separate popular vs classic, sort alphabetically within each
@@ -256,9 +273,11 @@ export default function NewContestScreen() {
     a.name.localeCompare(b.name);
   const popularFormats = recommendedGames
     .filter((g) => ["stroke_play", "skins", "skins_carry", "nassau", "stableford", "best_ball", "match_play"].includes(g.id))
+    .filter(game => !selectedGames.includes(game.id))
     .sort(sortByName);
   const classicFormats = recommendedGames
     .filter((g) => !["stroke_play", "skins", "skins_carry", "nassau", "stableford", "best_ball", "match_play"].includes(g.id))
+    .filter(game => !selectedGames.includes(game.id))
     .sort(sortByName);
 
   const canProceed = () => {
@@ -392,10 +411,17 @@ export default function NewContestScreen() {
     router.replace(`/contest/${contest.id}`);
   };
 
+  const changeStep = (next: number) => {
+    setStep(next);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
   const renderGameCard = (game: GameTypeInfo) => {
     const isSelected = selectedGames.includes(game.id);
     const isImplemented = isGameImplemented(game.id);
     const isComingSoon = !isImplemented;
+    const wrongCount = playerCount < game.minPlayers || playerCount > game.maxPlayers;
+    const description = wrongCount ? `Requires ${game.minPlayers === game.maxPlayers ? game.minPlayers : `${game.minPlayers}–${game.maxPlayers}`} players` : game.desc;
     return (
       <AnimatedPressable
         key={game.id}
@@ -403,35 +429,20 @@ export default function NewContestScreen() {
         accessibilityRole="button"
         accessibilityState={{ selected: isSelected, disabled: isComingSoon }}
         onPress={() => toggleGame(game.id)}
-        style={{
-          backgroundColor: isSelected ? COLORS.surfaceHigh : COLORS.surfaceMid,
-          borderRadius: RADII.xl,
-          borderWidth: 1,
-          borderColor: isSelected ? COLORS.primary : COLORS.surfaceMid,
-          paddingVertical: 10,
-          paddingHorizontal: 14,
-          marginBottom: 8,
-          minHeight: SETUP_MIN_TARGET,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 12,
-          opacity: isComingSoon ? 0.5 : 1,
-        }}
+        accessibilityLabel={game.name}
+        accessibilityHint={description}
+        disabled={isComingSoon}
+        style={[gameLayout.ledgerRow, { minHeight: SETUP_MIN_TARGET, opacity: isComingSoon ? .72 : 1 }]}
       >
-        <View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-            <Text style={{ fontFamily: isSelected ? FONTS.bold : FONTS.semibold, fontSize: 15, color: isComingSoon ? COLORS.textDim : COLORS.text }}>
-              {game.name}
-            </Text>
-            {isComingSoon ? (
-              <View style={{ backgroundColor: COLORS.secondary + "22", borderRadius: RADII.md, paddingHorizontal: 6, paddingVertical: 2 }}>
-                <Text style={{ fontFamily: FONTS.bold, fontSize: 9, color: COLORS.secondary }}>
-                  COMING SOON
-                </Text>
-              </View>
-            ) : null}
-          </View>
+        <View style={{ flex: 1 }}>
+          <Text style={gameLayout.name}>{game.name}</Text>
+          <Text style={gameLayout.desc}>{description}</Text>
         </View>
+        {isComingSoon ? <Text style={gameLayout.desc}>Coming Soon</Text> : (
+          <View style={[gameLayout.box, isSelected && { borderColor: COLORS.primary, backgroundColor: COLORS.primary }]}>
+            {isSelected && <Check size={15} color={COLORS.onPrimary} />}
+          </View>
+        )}
       </AnimatedPressable>
     );
   };
@@ -442,7 +453,7 @@ export default function NewContestScreen() {
       <View style={{ paddingHorizontal: 20, paddingTop: 8, paddingBottom: 12, flexDirection: "row", alignItems: "center", gap: 12 }}>
         <AnimatedPressable
           testID="new-contest-back" accessibilityRole="button" accessibilityLabel="Back"
-          onPress={() => (step > 0 ? setStep(step - 1) : router.back())}
+          onPress={() => (step > 0 ? changeStep(step - 1) : router.back())}
           style={{
             backgroundColor: COLORS.surfaceMid,
             borderRadius: RADII.md,
@@ -483,6 +494,7 @@ export default function NewContestScreen() {
         keyboardVerticalOffset={60}
       >
       <ScrollView
+        ref={scrollRef}
         testID="contest-scroll"
         nestedScrollEnabled
         style={{ flex: 1, paddingHorizontal: 20 }}
@@ -1018,40 +1030,39 @@ export default function NewContestScreen() {
         {/* ═══════ Step 2: Game Modes ═══════ */}
         {step === 1 && (
           <View testID="contest-step-gamemodes">
-            <View style={{ backgroundColor: COLORS.primary + "1A", borderRadius: RADII.md, paddingHorizontal: 10, paddingVertical: 4, alignSelf: "flex-start", marginBottom: 8 }}>
-              <Text style={{ fontFamily: FONTS.bold, fontSize: 11, color: COLORS.primary, letterSpacing: 1 }}>
-                STEP 01
-              </Text>
-            </View>
-            <Text style={{ fontFamily: FONTS.headline, fontSize: 24, color: COLORS.text, marginBottom: 20 }}>
-              Select Game Modes
-            </Text>
+            <Text style={gameLayout.eyebrow}>{playerCount} players · {selectedCourse?.name || courseName || "My Course"}</Text>
+            <Text accessibilityRole="header" style={{ fontFamily: FONTS.headline, fontSize: 31, lineHeight: 36, color: COLORS.text, letterSpacing: -1, marginBottom: 12 }}>Select Game Modes</Text>
+            {selectedGames.length > 0 && (
+              <View testID="setup-selected-games" style={gameLayout.selection}>
+                {selectedGames.map(id => ALL_GAMES.find(game => game.id === id)).filter((game): game is GameTypeInfo => !!game).map(renderGameCard)}
+              </View>
+            )}
 
             {selectedGames.some((g) => g === "skins" || g === "skins_carry") && (
-              <View style={{ marginBottom: 20 }}>
-                <Text style={{ color: COLORS.text, marginBottom: 8 }}>Skins scoring</Text>
-                <View style={{ flexDirection: "row", gap: 12 }}>
+              <View style={{ marginTop: 8 }}>
+                <View style={gameLayout.setting}>
+                  <Text style={gameLayout.settingText}>Skins scoring</Text>
                   {(["net", "gross"] as const).map((mode) => (
                     <AnimatedPressable key={mode} testID={`skins-mode-${mode}`}
                       accessibilityRole="radio" accessibilityLabel={mode === "net" ? "Net skins" : "Gross skins"}
                       aria-checked={(gameConfig.skinsMode ?? "net") === mode}
                       accessibilityState={{ checked: (gameConfig.skinsMode ?? "net") === mode }}
                       onPress={() => setGameConfig((prev) => ({ ...prev, skinsMode: mode }))}
-                      style={{ padding: 12, minHeight: SETUP_MIN_TARGET, justifyContent: "center", borderRadius: 8, backgroundColor: (gameConfig.skinsMode ?? "net") === mode ? COLORS.primary : COLORS.surfaceMid }}>
-                      <Text style={{ color: COLORS.text }}>{mode === "net" ? "Net" : "Gross"}</Text>
+                      style={{ paddingHorizontal: 12, minHeight: SETUP_MIN_TARGET, justifyContent: "center", borderRadius: 5, backgroundColor: (gameConfig.skinsMode ?? "net") === mode ? COLORS.primary : COLORS.surfaceMid }}>
+                      <Text style={{ color: (gameConfig.skinsMode ?? "net") === mode ? COLORS.onPrimary : COLORS.text, fontFamily: FONTS.semibold }}>{mode === "net" ? "Net" : "Gross"}</Text>
                     </AnimatedPressable>
                   ))}
                 </View>
-                <Text style={{ color: COLORS.text, marginTop: 12, marginBottom: 8 }}>Skins scope</Text>
-                <View style={{ flexDirection: "row", gap: 12 }}>
+                <View style={gameLayout.setting}>
+                  <Text style={gameLayout.settingText}>Skins scope</Text>
                   {(["field", "group"] as const).map((scope) => (
                     <AnimatedPressable key={scope} testID={`skins-scope-${scope}`}
                       accessibilityRole="radio" accessibilityLabel={scope === "field" ? "Whole field" : "Each group"}
                       aria-checked={(gameConfig.skinsScope ?? "field") === scope}
                       accessibilityState={{ checked: (gameConfig.skinsScope ?? "field") === scope }}
                       onPress={() => setGameConfig(prev => ({ ...prev, skinsScope: scope }))}
-                      style={{ padding: 12, minHeight: SETUP_MIN_TARGET, justifyContent: "center", borderRadius: 8, backgroundColor: (gameConfig.skinsScope ?? "field") === scope ? COLORS.primary : COLORS.surfaceMid }}>
-                      <Text style={{ color: COLORS.text }}>{scope === "field" ? "Whole field" : "Each group"}</Text>
+                      style={{ paddingHorizontal: 10, minHeight: SETUP_MIN_TARGET, justifyContent: "center", borderRadius: 5, backgroundColor: (gameConfig.skinsScope ?? "field") === scope ? COLORS.primary : COLORS.surfaceMid }}>
+                      <Text style={{ color: (gameConfig.skinsScope ?? "field") === scope ? COLORS.onPrimary : COLORS.text, fontFamily: FONTS.semibold }}>{scope === "field" ? "Whole field" : "Each group"}</Text>
                     </AnimatedPressable>
                   ))}
                 </View>
@@ -1059,184 +1070,35 @@ export default function NewContestScreen() {
               </View>
             )}
 
-            {/* Popular Formats */}
-            {popularFormats.length > 0 && (
-              <>
-                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginBottom: 10 }}>
-                  POPULAR FORMATS
-                </Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{popularFormats.map(renderGameCard)}</View>
-              </>
-            )}
-
-            {/* Classic Formats */}
-            {classicFormats.length > 0 && (
-              <>
-                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginTop: 12, marginBottom: 10 }}>
-                  CLASSIC FORMATS
-                </Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{classicFormats.map(renderGameCard)}</View>
-              </>
-            )}
-
-            {/* Incompatible Games */}
-            {incompatibleGames.length > 0 && (
-              <>
-                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginTop: 12, marginBottom: 10 }}>
-                  REQUIRES DIFFERENT PLAYER COUNT
-                </Text>
-                {incompatibleGames.map((game) => (
-                  <View
-                    key={game.id}
-                    style={{
-                      backgroundColor: COLORS.surfaceMid,
-                      borderRadius: RADII.lg,
-                      padding: 14,
-                      marginBottom: 8,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      opacity: 0.4,
-                    }}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontFamily: FONTS.medium, fontSize: 15, color: COLORS.textDim }}>
-                        {game.name}
-                      </Text>
-                      <Text style={{ fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textDim, marginTop: 2 }}>
-                        {game.minPlayers}-{game.maxPlayers} players
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </>
-            )}
             {/* Game Variations */}
             {applicableVariations.length > 0 && (
-              <View style={{ marginBottom: 20 }}>
-                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginBottom: 10 }}>
-                  GAME VARIATIONS
-                </Text>
+              <View testID="setup-game-variations" style={{ marginBottom: 20 }}>
+                <Text accessibilityRole="header" style={gameLayout.sectionTitle}>Game variations</Text>
                 {applicableVariations.map((variation) => {
                   const active = isVariationActive(variation);
                   const tooltipOpen = expandedTooltip === variation.id;
-                  const tagColor =
-                    variation.tag === "wild"
-                      ? COLORS.error
-                      : variation.tag === "spicy"
-                      ? COLORS.gold
-                      : COLORS.primary;
                   return (
-                    <View key={variation.id} style={{ marginBottom: 8 }}>
-                      <View
-                        style={{
-                          backgroundColor: active
-                            ? COLORS.primary + "15"
-                            : COLORS.surfaceMid,
-                          borderRadius: RADII.lg,
-                          padding: 14,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 12,
-                        }}
-                      >
-                        {/* Tag indicator */}
-                        <View
-                          style={{
-                            width: 4,
-                            height: 36,
-                            borderRadius: 2,
-                            backgroundColor: tagColor,
-                          }}
-                        />
-
-                        <View style={{ flex: 1 }}>
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              gap: 6,
-                            }}
-                          >
-                            <Text
-                              style={{
-                                fontFamily: active
-                                  ? FONTS.bold
-                                  : FONTS.semibold,
-                                fontSize: 14,
-                                color: COLORS.text,
-                              }}
-                            >
-                              {variation.label}
-                            </Text>
-                            <View
-                              style={{
-                                backgroundColor: tagColor + "22",
-                                borderRadius: RADII.md,
-                                paddingHorizontal: 5,
-                                paddingVertical: 1,
-                              }}
-                            >
-                              <Text
-                                style={{
-                                  fontFamily: FONTS.bold,
-                                  fontSize: 9,
-                                  color: tagColor,
-                                  textTransform: "uppercase",
-                                }}
-                              >
-                                {variation.tag}
-                              </Text>
-                            </View>
+                    <View key={variation.id}>
+                      <View style={gameLayout.ledgerRow}>
+                        <AnimatedPressable accessibilityRole="switch" accessibilityLabel={variation.label}
+                          accessibilityState={{ checked: active }} aria-checked={active}
+                          onPress={() => toggleVariation(variation)}
+                          style={{ flex: 1, minHeight: SETUP_MIN_TARGET, flexDirection: "row", alignItems: "center", gap: 10 }}>
+                          <View style={[gameLayout.box, active && { borderColor: COLORS.primary, backgroundColor: COLORS.primary }]}>
+                            {active && <Check size={15} color={COLORS.onPrimary} />}
                           </View>
-                          <Text
-                            style={{
-                              fontFamily: FONTS.regular,
-                              fontSize: 12,
-                              color: COLORS.textDim,
-                              marginTop: 2,
-                            }}
-                          >
-                            {variation.appliesTo
-                              .filter((g) => selectedGames.includes(g))
-                              .map(
-                                (g) =>
-                                  ALL_GAMES.find((ag) => ag.id === g)?.name || g
-                              )
-                              .join(", ")}
-                          </Text>
-                        </View>
-
-                        {/* Info tooltip button */}
-                        <AnimatedPressable
-                          onPress={() =>
-                            setExpandedTooltip(
-                              tooltipOpen ? null : variation.id
-                            )
-                          }
-                          style={{ padding: 4 }}
-                        >
-                          <Info
-                            size={18}
-                            color={
-                              tooltipOpen ? COLORS.primary : COLORS.textDim
-                            }
-                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.text }}>{variation.label}</Text>
+                            <Text style={gameLayout.desc}>{variation.appliesTo.filter(g => selectedGames.includes(g)).map(g => ALL_GAMES.find(game => game.id === g)?.name || g).join(", ")} · {variation.tag}</Text>
+                          </View>
                         </AnimatedPressable>
-
-                        {/* Toggle */}
-                        <Switch
-                          accessibilityLabel={variation.label}
-                          value={active}
-                          onValueChange={() => toggleVariation(variation)}
-                          trackColor={{
-                            false: COLORS.surfaceHighest,
-                            true: COLORS.primary,
-                          }}
-                          thumbColor={COLORS.text}
-                        />
+                        <AnimatedPressable accessibilityRole="button" accessibilityLabel={`About ${variation.label}`}
+                          accessibilityState={{expanded: tooltipOpen}}
+                          onPress={() => setExpandedTooltip(tooltipOpen ? null : variation.id)}
+                          style={{ minWidth: SETUP_MIN_TARGET, minHeight: SETUP_MIN_TARGET, alignItems: "center", justifyContent: "center" }}>
+                          <Info size={18} color={tooltipOpen ? COLORS.primary : COLORS.textDim} />
+                        </AnimatedPressable>
                       </View>
-
                       {/* Expanded tooltip */}
                       {tooltipOpen && (
                         <View
@@ -1257,7 +1119,7 @@ export default function NewContestScreen() {
                               lineHeight: 19,
                             }}
                           >
-                            {variation.desc}
+                            {gameRuleDescription(variation)}
                           </Text>
                         </View>
                       )}
@@ -1265,6 +1127,58 @@ export default function NewContestScreen() {
                   );
                 })}
               </View>
+            )}
+            <Text accessibilityRole="header" style={gameLayout.sectionTitle}>More game modes</Text>
+            {/* Popular Formats */}
+            {popularFormats.length > 0 && (
+              <>
+                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginBottom: 10 }}>
+                  POPULAR FORMATS
+                </Text>
+                <View>{popularFormats.map(renderGameCard)}</View>
+              </>
+            )}
+
+            {/* Classic Formats */}
+            {classicFormats.length > 0 && (
+              <>
+                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginTop: 12, marginBottom: 10 }}>
+                  CLASSIC FORMATS
+                </Text>
+                <View>{classicFormats.map(renderGameCard)}</View>
+              </>
+            )}
+
+            {/* Incompatible Games */}
+            {incompatibleGames.length > 0 && (
+              <>
+                <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textDim, marginTop: 12, marginBottom: 10 }}>
+                  REQUIRES DIFFERENT PLAYER COUNT
+                </Text>
+                {incompatibleGames.map((game) => (
+                  <View
+                    key={game.id}
+                    style={{
+                      borderBottomWidth: 1,
+                      borderColor: COLORS.outline,
+                      paddingVertical: 8,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 12,
+                      opacity: 0.78,
+                    }}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontFamily: FONTS.medium, fontSize: 15, color: COLORS.textDim }}>
+                        {game.name}
+                      </Text>
+                      <Text style={{ fontFamily: FONTS.regular, fontSize: 12, color: COLORS.textDim, marginTop: 2 }}>
+                        {game.minPlayers}-{game.maxPlayers} players
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </>
             )}
 
           </View>
@@ -1323,7 +1237,7 @@ export default function NewContestScreen() {
       >
         {step > 0 && (
           <AnimatedPressable
-            onPress={() => setStep(step - 1)}
+            onPress={() => changeStep(step - 1)}
             style={{
               borderRadius: RADII.lg,
               paddingVertical: 16,
@@ -1341,7 +1255,7 @@ export default function NewContestScreen() {
           testID={step === 2 ? "contest-start" : "contest-continue"}
           onPress={() => {
             if (step === 1 && !validateSetup()) return;
-            if (step < 2) setStep(step + 1);
+            if (step < 2) changeStep(step + 1);
             else createContest();
           }}
           disabled={!canProceed()}

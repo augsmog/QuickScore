@@ -22,8 +22,7 @@ export async function assertHomeSettlementTargets(page,{chips=false}={}) {
   assert(await cards.count()>0,'course entry card must exist');
   for(const card of await cards.all())await assertTargetSize(card);
   if(chips)for(const name of ['Stroke Play','Match Play']) {
-    const chip=page.getByText(name,{exact:true}).locator('..').and(page.locator('[tabindex="0"]'));
-    await assertTargetSize(chip);
+    await assertTargetSize(page.getByRole('button',{name,exact:true}));
   }
 }
 export async function assertSettlementTargets(page) {

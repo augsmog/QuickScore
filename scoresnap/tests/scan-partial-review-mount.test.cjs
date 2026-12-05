@@ -40,6 +40,7 @@ const ocrReview = load('src/services/ocr-review.ts');
 const partialImport = load('src/services/partial-import.ts', { './ocr-review': ocrReview });
 const partialImportSession = load('src/services/partial-import-session.ts', { './partial-import': partialImport });
 const partialImportConfirm = load('src/services/partial-import-confirm.ts');
+const scorecardOverlay = load('src/services/scorecard-overlay.ts');
 
 const COURSE = {
   name: 'Test Links',
@@ -63,6 +64,7 @@ function scanRow(name, matchedPlayerId, hole2Confidence = 0.95) {
 function mountScreen({ contestId = 'c1', groupId, scanData, contest, back = () => {}, applyReviewedPartialImport, isAnonymous = true, live = {} }) {
   const element = (tag) => (props) => React.createElement(tag, props, props.children);
   const canonical = () => ({ contests: [live.contest ?? contest], applyReviewedPartialImport });
+  const online = () => ({ events: { [contestId]: { snapshot: live.snapshot } } });
   const authState = () => live.auth ?? { session: null, isAnonymous };
   const authStore = Object.assign(() => authState(), { getState: authState, subscribe: listener => { live.authListener = listener; return () => {}; } });
   const screen = load('app/scan/partial-review.tsx', {
@@ -72,13 +74,15 @@ function mountScreen({ contestId = 'c1', groupId, scanData, contest, back = () =
       View: element('View'), Text: element('Text'), ScrollView: element('ScrollView'),
       Pressable: element('Pressable'), TextInput: element('TextInput'),
     },
-    'expo-router': { useRouter: () => ({ back }), useLocalSearchParams: () => ({ contestId, groupId, scanData, sourceContext: JSON.stringify([isAnonymous?'anonymous':'signed-out',contestId,contest.isTournament?contest.rounds.find(r=>r.number===contest.currentRound)?.id??null:null]) }) },
+    'expo-router': { useFocusEffect: effect => React.useEffect(effect, [effect]), useRouter: () => ({ back }), useLocalSearchParams: () => ({ contestId, groupId, scanData, sourceContext: JSON.stringify([isAnonymous?'anonymous':'signed-out',contestId,contest.isTournament?contest.rounds.find(r=>r.number===contest.currentRound)?.id??null:null]) }) },
     'lucide-react-native': Object.fromEntries(['X', 'Check', 'AlertTriangle'].map((n) => [n, () => null])),
     '../../src/ui/theme': theme,
     '../../src/stores/contest-store': {
       useContestStore: Object.assign((select) => select(canonical()), { getState: canonical }),
     },
     '../../src/stores/auth-store': { useAuthStore: authStore },
+    '../../src/stores/online-store': { useOnlineStore: Object.assign(select => select(online()), { getState: online }) },
+    '../../src/services/scorecard-overlay': scorecardOverlay,
     '../../src/services/ocr-review': ocrReview,
     '../../src/services/partial-import': partialImport,
     '../../src/services/partial-import-session': partialImportSession,
@@ -234,7 +238,7 @@ test('a rejected write retains edits and cannot immediately repeat the same writ
   } finally { act(() => tree.unmount()); }
 });
 
-for (const change of ['account', 'round', 'completed', 'conflict']) {
+for (const change of ['account', 'round', 'completed', 'resumed', 'conflict']) {
   test(`a stale event cannot write after ${change} changes`, () => {
     const group = group4();
     const contest = { id: 'c1', course: COURSE, status: 'active', groups: [group], isTournament: false };
@@ -246,6 +250,7 @@ for (const change of ['account', 'round', 'completed', 'conflict']) {
       if (change === 'account') live.auth = { session: { user: { id: 'other' } }, isAnonymous: false };
       if (change === 'round') live.contest = { ...contest, isTournament: true, currentRound: 2, rounds: [{ id:'r2', number:2, groups:[group], course:COURSE }] };
       if (change === 'completed') live.contest = { ...contest, status:'completed' };
+      if (change === 'resumed') live.contest = { ...contest, resumedAt:'2026-12-05T14:35:00Z' };
       if (change === 'conflict') live.contest = { ...contest, groups:[{...group, players:group.players.map((p,i)=>i===0?{...p,scores:[7,...p.scores.slice(1)]}:p)}] };
       press(tree, 'partial-confirm');
       expect(calls).toHaveLength(0);
@@ -323,7 +328,7 @@ function mountIntake({ partial, platform = 'web', scanScorecard = jest.fn(), con
     ])),
     'expo-router':{useRouter:()=>({push:value=>calls.push(value)}),useLocalSearchParams:()=>({contestId:'c1',mode:partial?'partial':undefined})},
     'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:0})},
-    'expo-camera':{CameraView:Camera,useCameraPermissions:()=>[{granted:true},noop]},
+    '../../src/services/scorecard-camera':{CameraView:Camera,useCameraPermissions:()=>[{granted:true},noop]},
     'lucide-react-native':Object.fromEntries(['X','Camera','Lock','RotateCcw','Check','SwitchCamera','ImageIcon','Zap','ZapOff'].map(n=>[n,()=>null])),
     'expo-haptics':{impactAsync:noop,notificationAsync:noop,ImpactFeedbackStyle:{Medium:'medium',Light:'light'},NotificationFeedbackType:{Success:'success'}},
     '../../src/ui/theme':theme,
@@ -349,7 +354,7 @@ for (const partial of [false, true]) {
       fireEvent.press(screen.getByTestId('parse-scorecard-button'));
       expect(calls).toHaveLength(1);
       expect(calls[0].pathname).toBe(partial?'/scan/partial-review':'/scan/review');
-      expect(calls[0].params.sourceContext).toBe(partial?JSON.stringify(['anonymous','c1',null]):undefined);
+      expect(calls[0].params.sourceContext).toBe(JSON.stringify(['anonymous','c1',null]));
       const rows=JSON.parse(calls[0].params.scanData);
       if (partial) expect(rows.every(r=>!r.alignmentError)).toBe(true);
       else expect(rows).toEqual(ocrReview.applyCourseHoles(parser.parseScoreGrid(parser.textToGrid('Alice,4,5\nBob,4,5\nCara,4,5\nDana,4,5'),undefined,'paste').players,COURSE.holes.map(h=>h.num)));
@@ -373,7 +378,7 @@ for (const partial of [false, true]) {
       expect(calls).toHaveLength(1);
       expect(calls[0].pathname).toBe(partial?'/scan/partial-review':'/scan/review');
       expect(JSON.parse(calls[0].params.scanData)).toEqual(rows);
-      expect(calls[0].params.sourceContext).toBe(partial?JSON.stringify(['anonymous','c1',null]):undefined);
+      expect(calls[0].params.sourceContext).toBe(JSON.stringify(['anonymous','c1',null]));
     } finally {screen.unmount();jest.useRealTimers();}
   });
 }
@@ -432,6 +437,100 @@ test('successful save cannot reapply the same scan after remount', () => {
     fireEvent.press(again.getByTestId('partial-confirm'));
     expect(calls).toHaveLength(1);
   } finally {again.unmount();}
+});
+
+function sharedReview() {
+  const group = group4(), live = {}, back = jest.fn();
+  let settle;
+  const write = jest.fn(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+  const contest = { id: 'c1', course: COURSE, status: 'active', groups: [group] };
+  const tree = mountScreen({ contest, live, back, applyReviewedPartialImport: write,
+    scanData: JSON.stringify(group.players.map(p => scanRow(p.name, null))) });
+  return { tree, live, back, write, settle: () => settle };
+}
+
+test('a shared clear is eligible to import, and a newer competing score before confirmation blocks the write', () => {
+  const group = group4();
+  group.players[0].scores[0] = 4;
+  const contest = { id: 'c1', course: COURSE, status: 'active', groups: [group] };
+  const snapshot = (version, strokes) => ({
+    protocol: 1, contest_id: 'c1', revision: version, id_map: [],
+    rounds: [{ id: 'c1', players: [{ id: 'p1', cells: [{ hole: 1, strokes, version }] }] }],
+  });
+  const live = { snapshot: snapshot(2, null) }, write = jest.fn(), back = jest.fn();
+  const tree = mountScreen({ contest, live, back, applyReviewedPartialImport: write,
+    scanData: JSON.stringify(group.players.map(p => scanRow(p.name, null))) });
+  try {
+    expect(tree.rendered.getByTestId('partial-confirm').props.disabled).toBe(false);
+    live.snapshot = snapshot(3, 6);
+    press(tree, 'partial-confirm');
+    expect(write).not.toHaveBeenCalled();
+    expect(back).not.toHaveBeenCalled();
+    tree.rendered.rerender(React.createElement(tree.Screen));
+    expect(tree.rendered.getByTestId('partial-confirm').props.disabled).toBe(true);
+    expect(tree.rendered.getByTestId('partial-blocker-0').props.children)
+      .toBe('A saved score differs from this card. Resolve the difference before saving.');
+    live.snapshot = snapshot(4, null);
+    tree.rendered.rerender(React.createElement(tree.Screen));
+    press(tree, 'partial-confirm');
+    expect(write.mock.calls[0][3]).toContainEqual({ playerId: 'p1', hole: 1, strokes: 4 });
+  } finally { tree.unmount(); }
+});
+
+test('shared confirmation waits for durable storage and a repeated press submits only once', async () => {
+  const { tree, back, write, settle } = sharedReview();
+  try {
+    press(tree, 'partial-confirm');
+    press(tree, 'partial-confirm');
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(tree.rendered.getByTestId('partial-confirm').props.accessibilityState.busy).toBe(true);
+    expect(tree.rendered.getByTestId('partial-cell-input-0:1').props.editable).toBe(false);
+    fireEvent.press(tree.rendered.getByTestId('partial-cancel'));
+    expect(back).not.toHaveBeenCalled();
+    await act(async () => settle().resolve());
+    expect(back).toHaveBeenCalledTimes(1);
+  } finally { tree.unmount(); }
+});
+
+test('a rejected shared save keeps the draft and shows the actionable reason before retrying', async () => {
+  const { tree, back, write, settle } = sharedReview();
+  try {
+    fireEvent.changeText(tree.rendered.getByTestId('partial-cell-input-0:1'), '16');
+    press(tree, 'partial-confirm');
+    await act(async () => settle().reject(new Error('Shared scan: Enter a score from 1 to 15.')));
+    expect(back).not.toHaveBeenCalled();
+    expect(tree.rendered.getByTestId('partial-save-error').props.children).toBe('Enter a score from 1 to 15.');
+    expect(tree.rendered.getByTestId('partial-cell-input-0:1').props.value).toBe('16');
+    fireEvent.changeText(tree.rendered.getByTestId('partial-cell-input-0:1'), '6');
+    press(tree, 'partial-confirm');
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write.mock.calls[1][3]).toContainEqual({ playerId: 'p1', hole: 1, strokes: 6 });
+    await act(async () => settle().resolve());
+    expect(back).toHaveBeenCalledTimes(1);
+  } finally { tree.unmount(); }
+});
+
+test.each(['back', 'remount', 'account', 'round'])('late storage success does not navigate after %s', async transition => {
+  const { tree, live, back, write, settle } = sharedReview();
+  press(tree, 'partial-confirm');
+  let page = tree.rendered;
+  try {
+    if (transition === 'back') page.unmount();
+    if (transition === 'remount') {
+      page.unmount();
+      page = render(React.createElement(tree.Screen));
+      fireEvent.press(page.getByTestId('partial-confirm'));
+      expect(write).toHaveBeenCalledTimes(1);
+    }
+    if (transition === 'account') {
+      live.auth = { session: { user: { id: 'other' } }, isAnonymous: false };
+      live.authListener(live.auth, { isAnonymous: true });
+    }
+    if (transition === 'round') live.contest = { id: 'c1', course: COURSE, status: 'completed', groups: [] };
+    await act(async () => settle().resolve());
+    expect(back).not.toHaveBeenCalled();
+    if (transition === 'remount') expect(page.getByTestId('partial-confirm').props.disabled).toBe(true);
+  } finally { if (transition !== 'back') page.unmount(); }
 });
 
 for (const transition of ['account','round']) {

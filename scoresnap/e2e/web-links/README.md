@@ -28,16 +28,24 @@ across. Run here at 320x568, 360x800 and 390x844 in Chromium only.
 
 What it does:
 
-1. Starts a throwaway PostgreSQL with this checkout's schema and the two **proposed** files
-   `supabase/proposed/20261128000000_web_player_links.sql` (add-only) and
-   `supabase/proposed/20261128010000_web_score_rules.sql` (changes `submit_score`), and runs
-   both server tests.
+1. Starts a throwaway PostgreSQL with this checkout's schema, the owner and web-link
+   proposals, and the ordinary-round end and resume proposals. Runs all six server suites.
 2. Seeds one round: two groups, four players, skins at $5, and a player link.
 3. Builds the public site (`scripts/build-web-site.cjs`) pointed at a local stand-in backend.
 4. Drives five separate browsers: two players with no account keep their groups' cards; a
    spectator watches by link; a second scorer on one card has a change flagged, denied,
    accepted and reconciled; a visitor watches by code from the home page's box; the round is
    finalized, reopened inside the hour and refused after it; then the organizer ends the links.
+   A separate ordinary-round journey follows existing scorer and spectator sessions through a
+   host's early end and resume, including a scorer who went offline before the end.
+
+The production release rehearsal also sets `RELEASE_ROUND_SIM=1` and an absolute `OUT_DIR`.
+It plays a four-person, 18-hole round across 240 simulated minutes, compares all 72 cells at
+each checkpoint, and checks the actors and versions on a disputed score. A disconnected scorer
+returns after a competing host entry. Later the browser restores its saved identity after its
+one-hour guest token expires. A spectator loses access while the original player link and a
+separate watch-code session still work. The release directory retains `web-links.log` and
+`cases.json`. Only the browsers and local auth issuer use the simulated clock.
 
 What is real and what is not:
 
@@ -47,8 +55,8 @@ What is real and what is not:
 | The site build and its `_redirects` rules | No realtime socket: pages pick up other people's scores on reload or the 30-second poll |
 | The web pages, in Chromium at 390x844 | "The organizer" is the server read as the host with SQL, not the phone app. Finalizing and moving the clock past the hour are done with SQL |
 
-A pass here does not prove the hosted backend, Cloudflare, Safari or a phone. The same server
-test files can be run on a Docker Supabase stack after applying the two proposed files:
-`psql <local url> -f supabase/tests/web-player-links.sql` and `... -f supabase/tests/web-score-rules.sql`.
+The browser checks run against the local backend in Chromium. To run individual server
+suites against local Supabase, apply the proposals in the order listed in `run.sh`,
+then run the chosen file, for example `psql <local url> -f supabase/tests/resume-casual-round.sql`.
 
 `bridge.cjs` refuses any database address that is not `postgres@127.0.0.1`.

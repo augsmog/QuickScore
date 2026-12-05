@@ -4,6 +4,11 @@ export interface SyncChannelV1 { topic: `snapscore:${string}`; private: true; ev
 export interface SyncCapabilitiesV1 {
   api_version: 1; contract: 'snapscore-sync-v1'; protocol: number;
   enabled: boolean; revision: number; channel: SyncChannelV1;
+  event_kind?: 'ordinary' | 'tournament' | null;
+  ended_early_at?: string | null;
+  can_resume_early_end?: boolean;
+  last_early_end_at?: string | null;
+  resumed_at?: string | null;
 }
 export interface MySyncStatusV1 {
   api_version: 1;
@@ -28,3 +33,9 @@ export interface SyncSnapshotV1 {
       cells: {hole: number; version: number; strokes: number|null}[]}[];
   }[];
 }
+
+
+/** Public spectator_board projection. It never includes membership, private channel or invite data. */
+export type SpectatorBoardV1 = Omit<SyncSnapshotV1, 'capabilities' | 'invite_code'> & {
+  ended_early_at?: string | null;
+};

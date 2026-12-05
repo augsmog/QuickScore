@@ -32,6 +32,7 @@ function screen(packages = { annual: annual() }, status = 1) {
     'expo-router': { useRouter: () => ({ push }), useLocalSearchParams: () => ({ id: 'c' }) }, 'lucide-react-native': {}, 'expo-haptics': {},
   };
   const extras = {
+    'services/round-lifecycle': { earlyEndHasUnsettledResults: contest => contest.completionReason === 'ended_early' },
     'services/purchases': { getPackages, waitForPurchaseIdentity, isPurchaseIdentityCurrent: r => current && r === revision },
     'services/paywall-plans': plans, 'services/scorecard-pdf-font':{},'services/scorecard-pdf': {}, 'services/share-scorecard-pdf': {}, 'services/live-share-url-state': { liveShareScope: (actor, id) => JSON.stringify([actor, id]), useLiveShareUrl: () => undefined }, 'engine/contest-results': {}, 'engine/calculators/skins': {},
     'stores/auth-store': { useAuthStore: f => f(auth) }, 'stores/scan-store': { useScanStore: f => f(scan) },

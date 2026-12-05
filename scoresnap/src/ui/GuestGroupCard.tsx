@@ -6,9 +6,11 @@ import { supabase } from '../db/supabase';
 import { flagLabel, groupCard, nextHole, playerLinkApi, type ScoreFlag } from '../services/player-link';
 import { RoundBoard } from './RoundBoard';
 import { useOnlineStore } from '../stores/online-store';
-import { COLORS, FONTS, RADII } from './theme';
+import { COLORS, FONTS } from './theme';
+import { CLUBHOUSE, ClubhouseHoleArt } from './ClubhouseHoleHeader';
 
 const api = playerLinkApi((name, args) => supabase.rpc(name, args) as unknown as Promise<{ data: any; error: any }>);
+const FLAGGED = "Sent to your group's scorekeeper to approve. The score already entered counts until they decide.";
 
 /**
  * The web guest's round: one group's card to keep, and the live board with the money.
@@ -54,32 +56,60 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
     if (seen.current) onGone('The organizer ended web access for this round, or the round is finished.');
   }, [event, onGone]);
 
-  // A score entered with no signal stops being "not sent" once the server shows it.
+  // A matching number alone doesn't acknowledge a draft. Another device may
+  // have entered the same score and left a conflict blocking the next edit.
   const cellsNow = event?.snapshot;
   useEffect(() => {
-    if (!cellsNow || !Object.keys(unsent).length) return;
-    const arrived = Object.keys(unsent).filter(key => {
-      const [round, player, hole] = key.split(':');
-      const cell = cellsNow.rounds.find(r => r.id === round)?.players.find(p => p.id === player)?.cells.find(c => c.hole === Number(hole));
-      return (cell?.strokes ?? null) === unsent[key];
-    });
-    if (!arrived.length) return;
-    setUnsent(u => { const next = { ...u }; for (const key of arrived) delete next[key]; return next; });
-    if (arrived.length === Object.keys(unsent).length) setStatus(s => s.startsWith('Not sent yet') ? 'Back online. Your scores were sent.' : s);
-  }, [cellsNow, unsent]);
+    const snapshot = cellsNow;
+    if (!snapshot || snapshot.completed || !Object.keys(unsent).length) return;
+    let current = true;
+    async function reconcile() {
+      const { entries } = await onlineQueue();
+      if (!current || !snapshot) return;
+      const confirmed: string[] = [];
+      let message = '';
+      for (const [key, strokes] of Object.entries(unsent)) {
+        const [round, player, hole] = key.split(':');
+        const entry = entries.find(e => !e.localEdit && e.draft.contest_id === contestId &&
+          e.draft.round_id === round && e.draft.player_id === player && e.draft.hole === Number(hole));
+        const cell = snapshot.rounds.find(r => r.id === round)?.players.find(p => p.id === player)?.cells.find(c => c.hole === Number(hole));
+        if (entry?.state === 'conflict') {
+          await resolveOnlineConflict(entry.id, 'keep-current');
+          const flagged = (entry.receipt as { flagged?: boolean })?.flagged;
+          if (flagged) message = FLAGGED;
+          else if (cell?.strokes !== strokes)
+            message = `Your unsent edit on hole ${hole} was not applied. Review the current score and enter it again if needed.`;
+          else if (!message) message = `Hole ${hole} already has the score you entered.`;
+          confirmed.push(key);
+        } else if (!entry && cell && cell.strokes === strokes) confirmed.push(key);
+      }
+      if (!confirmed.length) return;
+      setUnsent(scores => {
+        const next = { ...scores };
+        for (const key of confirmed) if (scores[key] === unsent[key]) delete next[key];
+        return next;
+      });
+      if (message) setStatus(message);
+      else if (confirmed.length === Object.keys(unsent).length)
+        setStatus(s => s.startsWith('Not sent yet') ? 'Back online. Your scores were sent.' : s);
+    }
+    void reconcile().catch(() => {});
+    return () => { current = false; };
+  }, [cellsNow, contestId, unsent]);
 
   if (!event) return <Text style={styles.note}>Loading the round…</Text>;
   const { snapshot } = event;
   const card = groupCard(snapshot, playerId);
   const current = card ? Math.min(hole ?? nextHole(card), card.round.course.holes.length || 18) : 1;
   const holes = card ? card.round.course.holes.length || 18 : 18;
-  const par = card?.round.course.holes.find(h => h.num === current)?.par ?? 4;
-  const reopened = !!reopenedUntil && Date.parse(reopenedUntil) > Date.now();
-  const closed = (snapshot.completed && !reopened) || (!snapshot.completed && snapshot.capabilities.enabled !== true);
-  const FLAGGED = "Sent to your group's scorekeeper to approve. The score already entered counts until they decide.";
+  const courseHole = card?.round.course.holes.find(h => h.num === current);
+  const par = courseHole?.par ?? 4;
+  const endedEarly = Boolean(snapshot.capabilities.ended_early_at);
+  const reopened = !endedEarly && !!reopenedUntil && Date.parse(reopenedUntil) > Date.now();
+  const closed = endedEarly || (snapshot.completed && !reopened) || (!snapshot.completed && snapshot.capabilities.enabled !== true);
 
   async function save(player: string, strokes: number | null) {
-    if (!card) return;
+    if (!card || closed) return;
     const key = `${card.round.id}:${player}:${current}`;
     // Stay on this hole: the card never moves on by itself while someone is entering scores.
     setHole(current);
@@ -125,33 +155,35 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
   }
 
   async function reopen() {
+    if (endedEarly) return;
     setStatus('');
     try { setReopenedUntil((await api.reopen(contestId)).until); }
     catch (e) { setStatus((e as Error).message); }
   }
   async function decide(flag: ScoreFlag, accept: boolean) {
+    if (endedEarly) return;
     setStatus('');
     try { await api.resolveFlag(flag.id, accept); await client.discover(); setFlags(await api.flags(contestId)); }
     catch (e) { setStatus((e as Error).message); }
   }
-  const toDecide = flags.filter(f => f.can_resolve && !f.mine);
+  const toDecide = endedEarly ? [] : flags.filter(f => f.can_resolve && !f.mine);
 
   return <View style={{ gap: 16 }}>
     <View accessibilityRole="tablist" style={styles.tabs}>
       {(['card', 'board'] as const).map(name => <Pressable key={name} testID={`guest-tab-${name}`} accessibilityRole="tab" accessibilityState={{ selected: tab === name }}
         onPress={() => setTab(name)} style={[styles.tab, tab === name && styles.tabOn]}>
-        <Text style={[styles.tabText, tab === name && { color: COLORS.onPrimary }]}>{name === 'card' ? 'Scorecard' : 'Leaderboard'}</Text>
+        <Text style={[styles.tabText, tab === name && { color: COLORS.primary }]}>{name === 'card' ? 'Scorecard' : 'Leaderboard'}</Text>
       </Pressable>)}
     </View>
-    {!!status && <Text testID="guest-status" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>}
+    {!!status && !endedEarly && <Text testID="guest-status" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>}
 
     {tab === 'card' && !card && <Text style={styles.note}>Your player is not in a group yet. Ask the organizer.</Text>}
     {tab === 'card' && card && <View style={{ gap: 12 }}>
       <Text style={styles.note}>{card.round.name} · {card.groupName}{!snapshot.completed && closed ? ' · scoring paused' : ''}</Text>
-      {snapshot.completed && <View testID="guest-final" style={styles.final}>
-        <Text style={styles.name}>{reopened ? 'Reopened to fix a score' : 'Round finalized'}</Text>
-        <Text style={styles.note}>{reopened ? 'Fix what is wrong. The round still shows as final to everyone.' : 'Scores are final. For one hour after finalizing you can reopen your card to fix a mistake.'}</Text>
-        {!reopened && <Pressable testID="guest-reopen" accessibilityRole="button" onPress={() => void reopen()} style={styles.textButton}><Text style={styles.link}>Reopen to fix a score</Text></Pressable>}
+      {(snapshot.completed || endedEarly) && <View testID="guest-final" style={styles.final}>
+        <Text style={styles.name}>{endedEarly ? 'Round ended' : reopened ? 'Reopened to fix a score' : 'Round finalized'}</Text>
+        <Text style={styles.note}>{endedEarly ? 'Recorded scores are locked. Unplayed holes stay blank.' : reopened ? 'Fix what is wrong. The round still shows as final to everyone.' : 'Scores are final. For one hour after finalizing you can reopen your card to fix a mistake.'}</Text>
+        {!endedEarly && !reopened && <Pressable testID="guest-reopen" accessibilityRole="button" onPress={() => void reopen()} style={styles.textButton}><Text style={styles.link}>Reopen to fix a score</Text></Pressable>}
       </View>}
       {toDecide.map(flag => <View key={flag.id} testID={`guest-flag-${flag.player_name}-${flag.hole}`} style={styles.flag}>
         <Text style={styles.name}>Someone changed a score</Text>
@@ -162,20 +194,23 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
         </View>
       </View>)}
       <View style={styles.holeBar}>
-        <Pressable testID="guest-hole-prev" accessibilityRole="button" accessibilityLabel="Previous hole" disabled={current <= 1} onPress={() => setHole(current - 1)} style={[styles.step, current <= 1 && styles.off]}><Text style={styles.stepText}>‹</Text></Pressable>
-        <View style={{ alignItems: 'center' }}>
+        <View style={{ flex: 1 }}>
           <Text testID="guest-hole" accessibilityRole="header" style={styles.hole}>Hole {current}</Text>
-          <Text style={styles.note}>Par {par}</Text>
+          {courseHole?.par != null && <Text style={styles.par}>Par {courseHole.par}</Text>}
         </View>
-        <Pressable testID="guest-hole-next" accessibilityRole="button" accessibilityLabel="Next hole" disabled={current >= holes} onPress={() => setHole(current + 1)} style={[styles.step, current >= holes && styles.off]}><Text style={styles.stepText}>›</Text></Pressable>
+        <ClubhouseHoleArt par={courseHole?.par} style={styles.plan} />
+      </View>
+      <View style={styles.navigation}>
+        <Pressable testID="guest-hole-prev" accessibilityRole="button" accessibilityLabel="Previous hole" disabled={current <= 1} onPress={() => setHole(current - 1)} style={[styles.move, current <= 1 && styles.off]}><Text style={styles.link}>‹  Previous hole</Text></Pressable>
+        <Pressable testID="guest-hole-next" accessibilityRole="button" accessibilityLabel="Next hole" disabled={current >= holes} onPress={() => setHole(current + 1)} style={[styles.move, current >= holes && styles.off]}><Text style={styles.link}>Next hole  ›</Text></Pressable>
       </View>
       {card.players.map(player => {
         const key = `${card.round.id}:${player.id}:${current}`;
         const server = player.cells.find(c => c.hole === current)?.strokes ?? null;
-        const asked = flags.find(f => f.mine && f.player_id === player.id && f.round_id === card.round.id && f.hole === current);
+        const asked = !endedEarly && flags.find(f => f.mine && f.player_id === player.id && f.round_id === card.round.id && f.hole === current);
         // While my change waits for approval, + and − step from what I asked for.
-        const waiting = key in unsent;
-        const value = key in pending ? pending[key] : waiting ? unsent[key] : asked ? asked.proposed_strokes : server;
+        const waiting = !endedEarly && key in unsent;
+        const value = !endedEarly && key in pending ? pending[key] : waiting ? unsent[key] : asked ? asked.proposed_strokes : server;
         const total = player.cells.reduce((sum, c) => sum + (c.strokes ?? 0), 0);
         return <View key={player.id} style={styles.row}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -186,10 +221,10 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
             onPress={() => void save(player.id, (value ?? par) - 1)} style={[styles.step, (closed || !value || value <= 1) && styles.off]}><Text style={styles.stepText}>−</Text></Pressable>
           <Text testID={`guest-score-${player.displayName}`} accessibilityLabel={`${player.displayName}, hole ${current}: ${value ?? 'no score'}`} style={styles.score}>{value ?? '–'}</Text>
           <Pressable testID={`guest-plus-${player.displayName}`} accessibilityRole="button" accessibilityLabel={value ? `One more for ${player.displayName}` : `Enter par for ${player.displayName}`} disabled={closed || (value ?? 0) >= 15}
-            onPress={() => void save(player.id, value ? value + 1 : par)} style={[styles.step, (closed || (value ?? 0) >= 15) && styles.off]}><Text style={styles.stepText}>+</Text></Pressable>
+            onPress={() => void save(player.id, value ? value + 1 : par)} style={[styles.step, (closed || (value ?? 0) >= 15) && styles.off]}><Text style={value ? styles.stepText : styles.setPar}>{value ? '+' : 'Set par'}</Text></Pressable>
         </View>;
       })}
-      <Text style={styles.note}>Tap + to enter par, then adjust. Scores save as you tap.</Text>
+      {!closed && <Text style={styles.note}>Enter par or adjust the strokes for each player. Scores save as you tap.</Text>}
     </View>}
 
     {tab === 'board' && <RoundBoard snapshot={snapshot} />}
@@ -197,21 +232,26 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
 }
 
 const styles = StyleSheet.create({
-  final: { backgroundColor: COLORS.surfaceHighest, borderRadius: 16, padding: 14, gap: 4 },
-  flag: { backgroundColor: COLORS.warnContainer, borderRadius: 16, padding: 14, gap: 4 },
+  final: { backgroundColor: COLORS.surfaceHighest, borderRadius: 8, padding: 14, gap: 4 },
+  flag: { backgroundColor: COLORS.surfaceHighest, borderRadius: 8, padding: 14, gap: 4 },
   textButton: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
   link: { fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.primary },
-  tabs: { flexDirection: 'row', backgroundColor: COLORS.surfaceHigh, borderRadius: RADII.xl, padding: 4 },
-  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: RADII.xl },
-  tabOn: { backgroundColor: COLORS.primary },
+  tabs: { flexDirection: 'row', borderBottomWidth: 1, borderColor: COLORS.sheetBorder },
+  tab: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 3, borderBottomColor: 'transparent' },
+  tabOn: { borderBottomColor: COLORS.primary },
   tabText: { fontFamily: FONTS.semibold, fontSize: 16, color: COLORS.text },
   note: { fontFamily: FONTS.regular, fontSize: 15, lineHeight: 22, color: COLORS.textDim },
-  status: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 22, color: COLORS.warn, backgroundColor: COLORS.warnContainer, padding: 12, borderRadius: 12 },
-  holeBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: COLORS.surface, borderRadius: 16, padding: 12 },
-  hole: { fontFamily: FONTS.display, fontSize: 30, color: COLORS.text },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: COLORS.surface, borderRadius: 16, padding: 12 },
+  status: { fontFamily: FONTS.semibold, fontSize: 15, lineHeight: 22, color: COLORS.text, backgroundColor: COLORS.surfaceHighest, padding: 12, borderRadius: 12 },
+  holeBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: CLUBHOUSE.deep, padding: 17, minHeight: 104 },
+  hole: { fontFamily: FONTS.display, fontSize: 34, color: CLUBHOUSE.paperInk, letterSpacing: -1 },
+  par: { fontFamily: FONTS.semibold, fontSize: 16, color: CLUBHOUSE.paperInk },
+  plan: { width: '44%', maxWidth: 216, height: 80 },
+  navigation: { flexDirection: 'row', justifyContent: 'space-between', borderBottomWidth: 1, borderColor: COLORS.sheetBorder },
+  move: { minHeight: 44, minWidth: 44, justifyContent: 'center', paddingHorizontal: 3 },
+  setPar: { fontFamily: FONTS.semibold, fontSize: 14, color: COLORS.primary },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 7, borderBottomWidth: 1, borderColor: COLORS.sheetBorder },
   name: { fontFamily: FONTS.semibold, fontSize: 18, color: COLORS.text },
-  step: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceHighest },
+  step: { width: 48, height: 48, borderRadius: 8, borderWidth: 1, borderColor: COLORS.sheetBorder, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceHighest },
   off: { opacity: 0.35 },
   stepText: { fontFamily: FONTS.semibold, fontSize: 28, lineHeight: 32, color: COLORS.primary },
   score: { width: 44, textAlign: 'center', fontFamily: FONTS.score, fontVariant: ['tabular-nums'], fontSize: 30, color: COLORS.text },

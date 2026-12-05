@@ -1,3 +1,4 @@
+import { earlyEndHasUnsettledResults } from "../../../src/services/round-lifecycle";
 import { useStore } from "zustand";
 import { settlementMarks } from "../../../src/stores/settlement-store";
 import { settlementRevision, settlementScope, settlementTransactionKeys } from "../../../src/stores/settlement-marks";
@@ -31,7 +32,7 @@ const formatMoney = (amount: number) => `$${Math.abs(amount).toFixed(2)}`;
 const formatNet = (amount: number) => `${amount > 0 ? "+" : amount < 0 ? "−" : ""}${formatMoney(amount)}`;
 const primaryButton = {
   minHeight: 52,
-  borderRadius: RADII.full,
+  borderRadius: RADII.sm,
   backgroundColor: COLORS.primary,
   alignItems: "center" as const,
   justifyContent: "center" as const,
@@ -56,13 +57,14 @@ export default function SettlementScreen() {
   const isAnonymous = useAuthStore(s => s.isAnonymous);
   const authReady = useAuthStore(s => s.isInitialized && !s.isLoading);
   const purchaseActor = isAnonymous ? null : accountId;
+  const endedWithoutResult = contest ? earlyEndHasUnsettledResults(contest) : false;
   const [trialOffer, setTrialOffer] = useState<{
     accountId: string | null; isAnonymous: boolean; revision: number; billed: string;
   } | null>(null);
   useEffect(() => {
     let live = true;
     setTrialOffer(null);
-    if (authReady && !canSeeSettlement(tier) && proEnabled()) {
+    if (!endedWithoutResult && authReady && !canSeeSettlement(tier) && proEnabled()) {
       (async () => {
         try {
           const revision = await waitForPurchaseIdentity(purchaseActor);
@@ -84,9 +86,17 @@ export default function SettlementScreen() {
       })();
     }
     return () => { live = false; };
-  }, [tier, accountId, isAnonymous, authReady, purchaseActor]);
+  }, [tier, accountId, isAnonymous, authReady, purchaseActor, endedWithoutResult]);
   const trialAvailable = authReady && trialOffer !== null && trialOffer.accountId === accountId &&
     trialOffer.isAnonymous === isAnonymous && isPurchaseIdentityCurrent(trialOffer.revision, purchaseActor);
+  if (endedWithoutResult) {
+    return <ScrollView testID="settlement-ended-partial" style={{ flex: 1, backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 20, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, color: COLORS.text }}>Settlement</Text>
+      <Text style={{ ...TYPOGRAPHY.body, color: COLORS.textDim }}>
+        This round ended before all required scores and game inputs were recorded. No settlement amount is available.
+      </Text>
+    </ScrollView>;
+  }
   if (canSeeSettlement(tier)) return <SettlementScreenContent />;
 
   const players = contest
@@ -260,7 +270,7 @@ function SettlementScreenContent() {
   return (
     <ScrollView testID="settlement-scroll" style={{ flex: 1, minHeight: 0, backgroundColor: COLORS.bg }} contentContainerStyle={{ padding: 20, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
       {contest.gameConfig?.rulesVersion !== 1 && <Text style={{color:COLORS.warn,marginBottom:12}}>This contest used rules that were not applied to settlement amounts. Review rules before recalculating. Legacy outcomes are preserved; supported variations apply only to new contests.</Text>}
-      <View style={{ backgroundColor: COLORS.surfaceLow, borderRadius: RADII.lg, padding: 20, marginBottom: 24 }}>
+      <View style={{ borderTopWidth: 2, borderTopColor: COLORS.primary, borderBottomWidth: 1, borderBottomColor: COLORS.outline, paddingVertical: 16, marginBottom: 24 }}>
         <Text style={sectionLabel}>{contest.status === "completed" ? "ROUND RESULTS · FINAL" : "ROUND RESULTS · LIVE"}</Text>
         {topWinner && topWinner[1] > 0 ? <>
           <Text style={{ ...TYPOGRAPHY.headline, color: COLORS.text }}>{settlementLeader(topWinner[0], contest.status === "completed")}</Text>
@@ -277,7 +287,7 @@ function SettlementScreenContent() {
           const timestamp = ledger?.revision === revision ? ledger.marks[transactionKey] : undefined;
           const settledAt = timestamp ? new Date(timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : undefined;
           return (
-            <View key={transactionKey} style={{ backgroundColor: COLORS.surfaceLow, borderRadius: RADII.lg, padding: 16, marginBottom: 10, opacity: settledAt ? 0.6 : 1 }}>
+            <View key={transactionKey} style={{ borderTopWidth: 1, borderTopColor: COLORS.outline, paddingVertical: 14, opacity: settledAt ? 0.7 : 1 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 }}>
                 <Text style={{ flex: 1, color: COLORS.text, fontFamily: FONTS.semibold }}>{t.from} → {t.to}</Text>
                 <Text style={{ color: COLORS.text, fontFamily: FONTS.score, fontSize: 18 }}>{formatMoney(t.amount)}</Text>
@@ -363,7 +373,7 @@ function SettlementByGame({ contest }: { contest: Contest }) {
         const isSkins = gameType === "skins" || gameType === "skins_carry";
         const gameName = isSkins ? skinsLabel(contest.gameConfig) : gameType.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
         return (
-          <View key={`${gameType}-${gi}`} testID={`settlement-game-${gi}`} style={{ gap: 12, backgroundColor: COLORS.surfaceLow, borderRadius: RADII.lg, padding: 16, marginBottom: 8 }}>
+          <View key={`${gameType}-${gi}`} testID={`settlement-game-${gi}`} style={{ gap: 12, borderTopWidth: 1, borderTopColor: COLORS.outline, paddingVertical: 14, marginBottom: 8 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
               <Text testID={isSkins ? "settlement-skins-mode" : undefined} style={{ flex: 1, color: COLORS.text, fontFamily: FONTS.semibold }}>{gameName}</Text>
               <Text style={{ color: COLORS.textDim, fontSize: 12 }}>{holeCount} Holes</Text>

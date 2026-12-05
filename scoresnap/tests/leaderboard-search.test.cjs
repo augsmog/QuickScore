@@ -32,7 +32,7 @@ function load(file, deps) {
 //
 // Deterministic 5-player field with a tied lead and 18-hole hcp map so net is available
 // and the Gross/Net toggle renders in the header.
-function buildScreen({ multiRound = false, r2Holes = 18, r2TeeTime, myGroup = false, membership } = {}) {
+function buildScreen({ multiRound = false, r2Holes = 18, r2TeeTime, myGroup = false, membership, endedScores } = {}) {
   const roster = [
     { id: 'p1', name: 'Amy Adams', per: 3 },
     { id: 'p2', name: 'Bob Brown', per: 3 },
@@ -67,6 +67,15 @@ function buildScreen({ multiRound = false, r2Holes = 18, r2TeeTime, myGroup = fa
       holes: Array.from({ length: 18 }, (_, index) => ({ num: index + 1, par: 4, hcp: index + 1 })),
     },
   };
+  if (endedScores) {
+    contest.isTournament = false;
+    contest.status = 'completed';
+    contest.completionReason = 'ended_early';
+    players.forEach((player, index) => {
+      player.scores = Array(18).fill(0);
+      endedScores[index]?.forEach((strokes, hole) => { player.scores[hole] = strokes; });
+    });
+  }
   if (multiRound) {
     // Round 1 is always complete (18 holes). Round 2 progress is `r2Holes`
     // holes scored, the rest left 0 (not played) so THRU reflects the current
@@ -95,11 +104,14 @@ function buildScreen({ multiRound = false, r2Holes = 18, r2TeeTime, myGroup = fa
   };
   const strokePlay = load('src/engine/calculators/stroke-play.ts', { '../types': {} });
   const deps = {
+    '../../../src/services/round-lifecycle': { earlyEndHasUnsettledResults: contest => contest.completionReason === 'ended_early' },
+    '../../../src/ui/ClubhouseHoleHeader': { ClubhouseHoleHeader: () => null },
+    '../../../src/ui/EndRoundAction': { EndRoundAction: ({contest}) => React.createElement('RoundAction', {contest}) },
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': rn,
     'expo-router': { useLocalSearchParams: () => ({ id: contest.id }) },
-    'lucide-react-native': { Flag: 'Flag' },
+    'lucide-react-native': { Flag: 'Flag', Search: 'Search' },
     '../../../src/ui/theme': theme,
     '../../../src/stores/online-store': { useOnlineStore },
     '../../../src/stores/contest-store': {
@@ -426,4 +438,34 @@ test('approved membership belonging to another contest cannot enable My group', 
     await pressGroup(tree);
     expect(rowTestIds(tree)).toHaveLength(5);
   } finally { await act(async () => tree.unmount()); }
+});
+
+
+test('a shortened round reports strokes and holes in roster order, with no final ranking', async () => {
+  const tree = await mount({ endedScores: [[3, 0, 4], [4], [], [], []] });
+  try {
+    expect(tree.root.findByType('RoundAction').props.contest).toBe(tree.Screen.contest);
+    const rows = tree.root.findAll(node => node.type === 'View' && /^recorded-result-/.test(node.props.testID || ''));
+    const cells = row => row.findAllByType('Text').map(cell => cell.children.join(''));
+    expect(cells(rows[0])).toEqual(['Amy Adams', '2', '7', '−1']);
+    expect(cells(rows[1])).toEqual(['Bob Brown', '1', '4', 'E']);
+    expect(cells(rows[2])).toEqual(['Cara Cole', '0', '—', '—']);
+    expect(rowTestIds(tree)).toEqual([]);
+    expect(tree.root.findAllByProps({ testID: 'leaderboard-rank-toggle' })).toEqual([]);
+    search(tree, 'brown');
+    expect(tree.root.findAllByProps({ testID: 'recorded-result-p1' })).toEqual([]);
+    expect(cells(tree.root.findByProps({ testID: 'recorded-result-p2' }))).toEqual(['Bob Brown', '1', '4', 'E']);
+  } finally {
+    await act(async () => tree.unmount());
+  }
+});
+
+test('ending a blank round explicitly reports no scores', async () => {
+  const tree = await mount({ endedScores: [] });
+  try {
+    expect(tree.root.findAllByType('Text').some(cell => cell.children.join('') === 'No scores recorded')).toBe(true);
+    expect(rowTestIds(tree)).toEqual([]);
+  } finally {
+    await act(async () => tree.unmount());
+  }
 });

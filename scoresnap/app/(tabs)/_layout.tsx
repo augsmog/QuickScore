@@ -20,25 +20,24 @@ export default function TabLayout() {
           right: 0,
           backgroundColor: COLORS.bg,
           borderTopWidth: 0,
-          borderTopLeftRadius: 20,
-          borderTopRightRadius: 20,
           paddingBottom: Math.max(insets.bottom, 8),
           paddingTop: 10,
           height: tabBarHeight(insets.bottom),
           shadowColor: COLORS.primary,
           shadowOffset: { width: 0, height: -4 },
-          shadowOpacity: 0.04,
+          shadowOpacity: 0,
           shadowRadius: 24,
           elevation: 0,
         },
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textDim,
+        tabBarIconStyle: { width: "100%", height: 20 },
         tabBarLabelStyle: {
-          fontFamily: FONTS.displaySC,
-          fontSize: 10,
-          textTransform: "uppercase",
-          letterSpacing: 0.8,
-          marginTop: 2,
+          fontFamily: FONTS.semibold,
+          fontSize: 12,
+          lineHeight: 15,
+          flexShrink: 0,
+          marginTop: 1,
         },
         tabBarItemStyle: {
           paddingTop: 2,
@@ -51,9 +50,10 @@ export default function TabLayout() {
           <View
             style={{
               ...StyleSheet.absoluteFillObject,
+              borderTopWidth: 1,
+              borderTopColor: COLORS.outline,
               backgroundColor: COLORS.bg,
-              borderTopLeftRadius: 20,
-              borderTopRightRadius: 20,
+
               overflow: "hidden",
             }}
           />
@@ -65,19 +65,9 @@ export default function TabLayout() {
         options={{
           title: "Home",
           tabBarIcon: ({ color, focused }) => (
-            <View
-              style={
-                focused
-                  ? {
-                      backgroundColor: COLORS.surfaceHighest,
-                      borderRadius: 12,
-                      paddingHorizontal: 14,
-                      paddingVertical: 5,
-                    }
-                  : undefined
-              }
-            >
-              <Home size={22} color={color} />
+            <View style={{ width: "100%", alignItems: "center" }}>
+              {focused && <View style={{ position: "absolute", top: -10, left: 5, right: 5, height: 2, backgroundColor: COLORS.primary }} />}
+              <Home size={20} strokeWidth={focused ? 2.4 : 1.6} color={color} />
             </View>
           ),
         }}
@@ -87,19 +77,9 @@ export default function TabLayout() {
         options={{
           title: "Contests",
           tabBarIcon: ({ color, focused }) => (
-            <View
-              style={
-                focused
-                  ? {
-                      backgroundColor: COLORS.surfaceHighest,
-                      borderRadius: 12,
-                      paddingHorizontal: 14,
-                      paddingVertical: 5,
-                    }
-                  : undefined
-              }
-            >
-              <Trophy size={22} color={color} />
+            <View style={{ width: "100%", alignItems: "center" }}>
+              {focused && <View style={{ position: "absolute", top: -10, left: 5, right: 5, height: 2, backgroundColor: COLORS.primary }} />}
+              <Trophy size={20} strokeWidth={focused ? 2.4 : 1.6} color={color} />
             </View>
           ),
         }}
@@ -109,19 +89,9 @@ export default function TabLayout() {
         options={{
           title: "Profile",
           tabBarIcon: ({ color, focused }) => (
-            <View
-              style={
-                focused
-                  ? {
-                      backgroundColor: COLORS.surfaceHighest,
-                      borderRadius: 12,
-                      paddingHorizontal: 14,
-                      paddingVertical: 5,
-                    }
-                  : undefined
-              }
-            >
-              <User size={22} color={color} />
+            <View style={{ width: "100%", alignItems: "center" }}>
+              {focused && <View style={{ position: "absolute", top: -10, left: 5, right: 5, height: 2, backgroundColor: COLORS.primary }} />}
+              <User size={20} strokeWidth={focused ? 2.4 : 1.6} color={color} />
             </View>
           ),
         }}

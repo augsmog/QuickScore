@@ -1,13 +1,14 @@
 import { SafeScreen } from "../../src/ui/SafeScreen";
 import { requestOCRConsent } from "../../src/services/ocr-consent";
-import { applyCourseHoles } from "../../src/services/ocr-review";
+import { applyCourseHoles, scorecardScanContext } from "../../src/services/ocr-review";
 import { useAuthStore } from "../../src/stores/auth-store";
 import { useContestStore } from "../../src/stores/contest-store";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { View, Text, Pressable, Image, Dimensions, Platform, TextInput, ScrollView } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CameraView, useCameraPermissions, FlashMode } from "expo-camera";
+import type { CameraView as CameraHandle, FlashMode } from "expo-camera";
+import { CameraView, useCameraPermissions } from "../../src/services/scorecard-camera";
 import {
   X,
   Camera,
@@ -58,20 +59,20 @@ export default function ScanScreen() {
   const selectedContest = useContestStore(s => s.contests.find(c => c.id === contestId));
   const selectedRound = selectedContest?.rounds?.find(r => r.number === selectedContest.currentRound);
   const requiredHoles = (selectedRound?.course ?? selectedContest?.course)?.holes.map(h => h.num);
-  const partialContext = () => {
+  const scanContext = () => {
     const auth = useAuthStore.getState();
     const account = auth.isAnonymous ? "anonymous" : auth.session?.user.id ?? "signed-out";
     const contest = useContestStore.getState().contests.find(c => c.id === contestId);
     const round = contest?.isTournament ? contest.rounds?.find(r => r.number === contest.currentRound) : undefined;
-    return JSON.stringify([account, contestId, round?.id ?? null]);
+    return scorecardScanContext(account, contestId, round?.id ?? null, contest);
   };
   // Any intervening account/round transition invalidates in-flight work, even A -> B -> A.
   const intakeGeneration = useRef(0);
   useEffect(() => {
-    if (!isPartial) return;
-    let context = partialContext();
+    if (!contestId) return;
+    let context = scanContext();
     const observe = () => {
-      const next = partialContext();
+      const next = scanContext();
       if (next !== context) {
         intakeGeneration.current += 1;
         context = next;
@@ -92,7 +93,7 @@ export default function ScanScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [flashMode, setFlashMode] = useState<FlashOption>("off");
   const [facing, setFacing] = useState<"back" | "front">("back");
-  const cameraRef = useRef<CameraView>(null);
+  const cameraRef = useRef<CameraHandle>(null);
   const insets = useSafeAreaInsets();
   const { canScan, getRemainingFreeScans, isPro } =
     useScanStore();
@@ -132,9 +133,9 @@ export default function ScanScreen() {
 
   const handleConfirmPhoto = useCallback(async () => {
     if (!photoUri) return;
-    const sourceContext = isPartial ? partialContext() : undefined;
+    const sourceContext = contestId ? scanContext() : undefined;
     const generation = intakeGeneration.current;
-    const stillCurrent = () => !isPartial || (intakeGeneration.current === generation && sourceContext === partialContext());
+    const stillCurrent = () => !contestId || (intakeGeneration.current === generation && sourceContext === scanContext());
     if (!(await requestOCRConsent())) { setPhase("text-entry"); return; }
     if (!stillCurrent()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -170,7 +171,7 @@ export default function ScanScreen() {
             groupId: groupId || "",
             photoUri: photoUri || "",
             scanData: JSON.stringify(result.players),
-            ...(isPartial ? { sourceContext } : {}),
+            ...(contestId ? { sourceContext } : {}),
           },
         });
       }, 500);
@@ -242,7 +243,7 @@ export default function ScanScreen() {
               void webAnalytics.capture("score_snap_completed", { duration_ms: Date.now() - startedAt, success: true });
               router.push({
                 pathname: reviewPathname,
-                params: { contestId: contestId || "", groupId: groupId || "", photoUri: "", scanData: JSON.stringify(isPartial ? result.players : applyCourseHoles(result.players, requiredHoles)), ...(isPartial ? { sourceContext: partialContext() } : {}) },
+                params: { contestId: contestId || "", groupId: groupId || "", photoUri: "", scanData: JSON.stringify(isPartial ? result.players : applyCourseHoles(result.players, requiredHoles)), ...(contestId ? { sourceContext: scanContext() } : {}) },
               });
             }}
             style={{ backgroundColor: COLORS.primary, borderRadius: RADII.lg, padding: 16, alignItems: "center" }}

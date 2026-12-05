@@ -69,10 +69,10 @@ function SectionHeader({ title, marginTop = SETTINGS_SECTION_HEADER_MARGIN_TOP }
   return (
     <Text
       style={{
-        fontSize: 9,
-        fontFamily: FONTS.bold,
+        fontSize: 12,
+        fontFamily: FONTS.semibold,
         color: COLORS.primary,
-        letterSpacing: 2,
+        letterSpacing: 1.1,
         textTransform: "uppercase",
         marginTop,
         marginBottom: 10,

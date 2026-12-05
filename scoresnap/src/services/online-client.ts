@@ -116,9 +116,13 @@ export function foregroundRetry<T>(identity: () => Promise<string | null>, repla
     const existing = active.get(actor);
     if (existing) return existing;
     const work = (async () => {
-      await replay(actor);
+      // A pending write can be refused while an ended round is still readable.
+      // Fetch the current lifecycle even when this device cannot send its draft.
+      const [drain] = await Promise.allSettled([replay(actor)]);
       if (await identity() !== actor) throw Error('Identity changed during reconnect');
-      return discover();
+      const current = await discover();
+      if (drain.status === 'rejected') throw drain.reason;
+      return current;
     })();
     active.set(actor, work);
     try { return await work; } finally { if (active.get(actor) === work) active.delete(actor); }
