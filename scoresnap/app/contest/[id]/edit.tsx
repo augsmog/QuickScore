@@ -2,7 +2,7 @@ import { showAlert } from "@/services/platform-alert";
 import { SafeScreen } from "../../../src/ui/SafeScreen";
 import { useScanStore } from "../../../src/stores/scan-store";
 import { canUseGame, canHostTournament, tdEnabled, tournamentControlsEnabled } from "../../../src/services/entitlements";
-import { useState, useMemo } from "react";
+import { useState } from "react";
 import {
   Alert,
   View,
@@ -21,6 +21,7 @@ import { AnimatedPressable } from "../../../src/ui/AnimatedPressable";
 import {
   useContestStore,
   generateId,
+  type Contest,
 } from "../../../src/stores/contest-store";
 import { ALL_GAMES, GameType, isGameImplemented } from "../../../src/engine/types";
 
@@ -28,33 +29,7 @@ const BET_UNITS = [1, 2, 5, 10, 20];
 
 export default function EditContestScreen() {
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
-  const router = useRouter();
-  const tier = useScanStore(s => s.tier);
-  const contest = useContestStore((s) =>
-    s.contests.find((c) => c.id === id)
-  );
-  const updateContest = useContestStore((s) => s.updateContest);
-
-  // Initialize local state from contest
-  const initialPlayers = useMemo(() => {
-    if (!contest) return [];
-    return contest.groups.flatMap((g) =>
-      g.players.map((p) => ({
-        id: p.id,
-        name: p.name,
-        handicap: String(p.handicap),
-        groupId: g.id,
-      }))
-    );
-  }, [contest?.id]);
-
-  const [players, setPlayers] = useState(initialPlayers);
-  const [groups, setGroups] = useState(contest?.groups ?? []);
-  const [enabledGames, setEnabledGames] = useState<GameType[]>(
-    contest?.games ?? []
-  );
-  const [betUnit, setBetUnit] = useState(contest?.betUnit ?? 5);
-
+  const contest = useContestStore(s => s.contests.find(c => c.id === id));
   if (!contest) {
     return (
       <SafeScreen
@@ -75,6 +50,20 @@ export default function EditContestScreen() {
       </SafeScreen>
     );
   }
+
+  return <EditRound key={contest.id} contest={contest} from={from} />;
+}
+
+function EditRound({ contest, from }: { contest: Contest; from?: string }) {
+  const id = contest.id;
+  const router = useRouter();
+  const tier = useScanStore(s => s.tier);
+  const updateContest = useContestStore(s => s.updateContest);
+  const [players, setPlayers] = useState(() => contest.groups.flatMap(group =>
+    group.players.map(p => ({ id: p.id, name: p.name, handicap: String(p.handicap), groupId: group.id }))));
+  const [groups, setGroups] = useState(contest.groups);
+  const [enabledGames, setEnabledGames] = useState<GameType[]>(contest.games ?? []);
+  const [betUnit, setBetUnit] = useState(contest.betUnit ?? 5);
 
   if (contest.completionReason === "ended_early") {
     return <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg, padding: 24, justifyContent: "center", gap: 15 }}>

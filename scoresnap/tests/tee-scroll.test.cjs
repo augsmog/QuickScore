@@ -21,10 +21,28 @@ test('16 tees and confirm are reachable through a bounded iOS bottom-sheet scrol
  expect(all.some(({n,a})=>n.type==='Pressable'&&n.props.onPress?.name==='handleConfirmTee'&&!a.includes(scroll))).toBe(true);
 });
 test('entry and both setup steps use bounded nested scrolling with navigation outside the viewport',()=>{
- const s=read('app/contest/new.tsx'),start=s.indexOf('<ScrollView'),end=s.indexOf('</ScrollView>',start),opening=s.slice(start,s.indexOf('>',start)+1);
- expect(opening).toContain('flex: 1');expect(opening).toContain('nestedScrollEnabled');
- for(const step of [0,1,2])expect(s.slice(start,end)).toContain(`step === ${step}`);
- expect(s.indexOf('setStep(step + 1)',end)).toBeGreaterThan(end);
+ const file=ts.createSourceFile('contest/new.tsx', read('app/contest/new.tsx'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+ const elements=[];
+ function visit(node) {
+  if(ts.isJsxElement(node))elements.push(node);
+  ts.forEachChild(node,visit);
+ }
+ visit(file);
+ const attr=(node,name)=>node.openingElement.attributes.properties.find(prop=>ts.isJsxAttribute(prop)&&prop.name.getText(file)===name);
+ const form=elements.find(node=>node.openingElement.tagName.getText(file)==='ScrollView'&&attr(node,'testID')?.initializer?.text==='contest-scroll');
+ expect(form).toBeDefined();
+ expect(attr(form,'style').initializer.getText(file)).toMatch(/flex:\s*1/);
+ expect(attr(form,'nestedScrollEnabled')).toBeDefined();
+ expect(attr(form,'keyboardShouldPersistTaps').initializer.text).toBe('handled');
+ for(const step of ['setup','gamemodes','round-settings']){
+  const screen=elements.find(node=>attr(node,'testID')?.initializer?.text==='contest-step-'+step);
+  expect(screen.getStart(file)).toBeGreaterThan(form.getStart(file));
+  expect(screen.end).toBeLessThan(form.end);
+ }
+ const next=elements.find(node=>attr(node,'testID')?.initializer?.getText(file).includes('"contest-continue"'));
+ expect(next.getStart(file)).toBeGreaterThan(form.end);
+ expect(attr(next,'onPress').initializer.getText(file)).toContain('changeStep(step + 1)');
+ expect(attr(next,'onPress').initializer.getText(file)).toContain('createContest()');
 });
 
 test('course search trigger reserves Android 48dp without changing the iOS style',()=>{

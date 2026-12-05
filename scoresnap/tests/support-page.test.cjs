@@ -117,7 +117,7 @@ test("support route renders the contact email, deletion request, and no external
   const pages = load("src/web/public-pages.ts");
   const privacyMarkdown = fs.readFileSync(path.join(root, "docs/privacy-policy.md"), "utf8");
   expect(crypto.createHash("sha256").update(privacyMarkdown).digest("hex")).toBe(
-    "bc4cb34a593056960d21329e01e5ad8f768f62738a2d60b2a6812cf8a0f146e1",
+    "0e41b0f1399af70f58d47e9a18bed5709ccac26f5f2870a79a2182638d0f52b7",
   );
   expect(privacyMarkdown).toContain("Effective date: October 30, 2026");
   expect(privacyMarkdown).toContain("SnapScore is operated by John August Jones");

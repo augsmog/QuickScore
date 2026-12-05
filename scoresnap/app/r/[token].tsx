@@ -8,7 +8,7 @@ import { LiveChat } from '../../src/ui/LiveChat';
 import { CHAT_POLL_MS } from '../../src/services/live-chat-model';
 import { getSharedRound } from '../../src/services/live-share';
 import type { SharedRound } from '../../src/services/live-share-snapshot';
-import type { SyncSnapshotV1 } from '../../../docs/xdevice/sync-contract-v1';
+import type { SpectatorBoardV1 } from '../../../docs/xdevice/sync-contract-v1';
 import { supabase } from '../../src/db/supabase';
 import { playerLinkApi } from '../../src/services/player-link';
 import { RoundBoard } from '../../src/ui/RoundBoard';
@@ -21,7 +21,7 @@ export default function SharedScoreboard() {
   const [error, setError] = useState('');
   // A spectator link shows the same live board and money the players see. Older share
   // links (a copy uploaded by the organizer's phone) keep working below.
-  const [live, setLive] = useState<SyncSnapshotV1 | null>(null);
+  const [live, setLive] = useState<SpectatorBoardV1 | null>(null);
   const [legacy, setLegacy] = useState(false);
   useEffect(() => {
     let alive = true; let fetching = false; let shown = false; let older = false;
@@ -66,7 +66,7 @@ export default function SharedScoreboard() {
   if (live) return <GuestPage wide>
     <Head><title>Live scoreboard · SnapScore</title><meta name="referrer" content="no-referrer" /><meta name="robots" content="noindex,nofollow" /></Head>
     <Text testID="spectator-title" accessibilityRole="header" style={guestStyles.title}>{live.name}</Text>
-    <Text style={guestStyles.note}>{live.capabilities.ended_early_at ? 'Round ended' : live.completed ? 'Round complete' : 'Round in progress · updates every 10 seconds'}</Text>
+    <Text style={guestStyles.note}>{live.ended_early_at ? 'Round ended' : live.completed ? 'Round complete' : 'Round in progress · updates every 10 seconds'}</Text>
     <RoundBoard snapshot={live} />
     <Text style={guestStyles.nudge}>Set up your own games and settle up in the SnapScore app.</Text>
   </GuestPage>;

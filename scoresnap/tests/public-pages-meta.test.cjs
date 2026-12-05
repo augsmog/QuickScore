@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const baseline = {
   "site/index.html": "d7cd373dcdbc257a95baef6353fb166ef97dc82b9bff43f92fbfe004d73b5140",
   "site/support/index.html": "6bd8904b546f9a94782145e073dd9bc70ae2b521ae53b4113c0eb3bb1dbe9be0",
-  "site/privacy/index.html": "3a4f4b8852134ae405469ef25fd72d5722942ea8478af13583b7c6b35ac9ea67",
+  "site/privacy/index.html": "5be992a4f00bfbbcbab582b9b99e7fdee4fc9beaaa2de691d61ad61f21546a27",
   "site/terms/index.html": "e1ca5bf30397c483bdd21d234cb33eb40dd5092af8916c2d755078b45c334deb"
 };
 const digest = text => crypto.createHash('sha256').update(text).digest('hex');

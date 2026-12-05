@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import type { SyncSnapshotV1 } from '../../../docs/xdevice/sync-contract-v1';
+import type { SyncSnapshotV1, SpectatorBoardV1 } from '../../../docs/xdevice/sync-contract-v1';
 import { formatDollars, leaderboard, money } from '../services/player-link';
 import { earlyEndHasUnsettledResults } from '../services/round-lifecycle';
 import { restoreOwnerContest } from '../services/restore-owner-contest';
@@ -8,9 +8,10 @@ import { COLORS, FONTS } from './theme';
 const toPar = (n: number) => (n === 0 ? 'E' : n > 0 ? `+${n}` : `${n}`);
 
 /** The live board web players and spectators both see: everyone to par, then the money. */
-export function RoundBoard({ snapshot }: { snapshot: SyncSnapshotV1 }) {
+export function RoundBoard({ snapshot }: { snapshot: SyncSnapshotV1 | SpectatorBoardV1 }) {
   const board = leaderboard(snapshot);
-  const recordedOnly = Boolean(snapshot.capabilities.ended_early_at) && earlyEndHasUnsettledResults(restoreOwnerContest(snapshot));
+  const endedAt = 'capabilities' in snapshot ? snapshot.capabilities?.ended_early_at : snapshot.ended_early_at;
+  const recordedOnly = !!endedAt && earlyEndHasUnsettledResults(restoreOwnerContest(snapshot));
   if (recordedOnly) return <View style={{ gap: 8 }}>
     <Text accessibilityRole="header" style={styles.heading}>Recorded scores</Text>
     <Text style={styles.note}>This round ended with incomplete inputs. Totals cover each player’s recorded holes.</Text>

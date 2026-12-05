@@ -15,7 +15,7 @@ BEGIN
   IF TG_OP='INSERT' THEN
     IF NEW.ended_early_at IS NOT NULL THEN RAISE EXCEPTION 'USE_END_ROUND_RPC' USING ERRCODE='42501'; END IF;
   ELSE
-    IF NEW.event_kind IS DISTINCT FROM OLD.event_kind THEN
+    IF NEW.event_kind IS DISTINCT FROM OLD.event_kind AND NEW.event_kind IS DISTINCT FROM 'tournament' THEN
       RAISE EXCEPTION 'EVENT_KIND_ALREADY_SET' USING ERRCODE='55000';
     END IF;
     IF OLD.ended_early_at IS NOT NULL AND
@@ -28,9 +28,7 @@ BEGIN
       RAISE EXCEPTION 'USE_END_ROUND_RPC' USING ERRCODE='42501';
     END IF;
   END IF;
-  IF NEW.is_tournament OR NEW.current_round>1 OR NEW.event_kind='tournament' THEN
-    NEW.is_tournament:=true; NEW.event_kind:='tournament';
-  END IF;
+  IF NEW.is_tournament OR NEW.current_round>1 THEN NEW.event_kind:='tournament'; END IF;
   RETURN NEW;
 END $$;
 CREATE TRIGGER guard_round_identity BEFORE INSERT OR UPDATE ON public.contests
@@ -46,7 +44,7 @@ BEGIN
   IF c.id IS NOT NULL AND c.event_kind IS DISTINCT FROM 'tournament' AND
     (EXISTS(SELECT 1 FROM public.contest_rounds r WHERE r.contest_id=c.id AND r.round_number>1)
      OR EXISTS(SELECT 1 FROM public.contest_groups g WHERE g.contest_id=c.id GROUP BY g.round_id HAVING count(*)>1)) THEN
-    UPDATE public.contests SET is_tournament=true WHERE id=c.id;
+    UPDATE public.contests SET event_kind='tournament' WHERE id=c.id;
   END IF;
   RETURN NULL;
 END $$;
@@ -54,7 +52,7 @@ CREATE CONSTRAINT TRIGGER remember_tournament_round AFTER INSERT OR UPDATE OF ro
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.remember_tournament_structure();
 CREATE CONSTRAINT TRIGGER remember_tournament_group AFTER INSERT OR UPDATE OF round_id,contest_id ON public.contest_groups
 DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.remember_tournament_structure();
-UPDATE public.contests c SET is_tournament=true WHERE c.is_tournament OR c.current_round>1 OR
+UPDATE public.contests c SET event_kind='tournament' WHERE c.is_tournament OR c.current_round>1 OR
   EXISTS(SELECT 1 FROM public.contest_rounds r WHERE r.contest_id=c.id AND r.round_number>1) OR
   EXISTS(SELECT 1 FROM public.contest_groups g WHERE g.contest_id=c.id GROUP BY g.round_id HAVING count(*)>1);
 
@@ -93,14 +91,23 @@ FOR EACH ROW WHEN (OLD.scores IS DISTINCT FROM NEW.scores) EXECUTE FUNCTION publ
 
 CREATE FUNCTION public.guard_ended_watch() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE c public.contests; redacted_names text[];
 BEGIN
-  IF TG_OP='UPDATE' AND OLD.contest_id<>NEW.contest_id AND EXISTS(SELECT 1 FROM public.contests c WHERE c.id=OLD.contest_id AND c.ended_early_at IS NOT NULL) THEN
+  IF TG_OP='UPDATE' AND OLD.contest_id<>NEW.contest_id AND EXISTS(SELECT 1 FROM public.contests x WHERE x.id=OLD.contest_id AND x.ended_early_at IS NOT NULL) THEN
     RAISE EXCEPTION 'ROUND_ENDED' USING ERRCODE='55000';
   END IF;
-  -- Protocol 1 already restricts updates to the canonical projection inside
-  -- its revision trigger. Protocol 0 needs the same terminal write barrier.
-  PERFORM 1 FROM public.contests c WHERE c.id=NEW.contest_id FOR UPDATE;
-  IF EXISTS(SELECT 1 FROM public.contests c WHERE c.id=NEW.contest_id AND c.protocol=0 AND c.ended_early_at IS NOT NULL) THEN
+  SELECT * INTO c FROM public.contests x WHERE x.id=NEW.contest_id FOR UPDATE;
+  IF c.protocol=0 AND c.ended_early_at IS NOT NULL THEN
+    -- The service-only account erasure path may transfer ownership and replace
+    -- existing names with its standard anonymous label. It cannot change a cell.
+    IF TG_OP='UPDATE' AND NEW.owner_id=c.owner_id AND
+       (to_jsonb(NEW)-'owner_id'-'snapshot')=(to_jsonb(OLD)-'owner_id'-'snapshot') THEN
+      IF NEW.snapshot=OLD.snapshot THEN RETURN NEW; END IF;
+      SELECT array_agg(p->>'displayName') INTO redacted_names
+      FROM jsonb_array_elements(OLD.snapshot->'players') WITH ORDINALITY o(p,i)
+      WHERE NEW.snapshot#>>ARRAY['players',(i-1)::text,'displayName']='Deleted player';
+      IF NEW.snapshot=public.purge_rewrite_names(OLD.snapshot,redacted_names) THEN RETURN NEW; END IF;
+    END IF;
     RAISE EXCEPTION 'ROUND_ENDED' USING ERRCODE='55000';
   END IF;
   RETURN NEW;
@@ -275,6 +282,24 @@ BEGIN
   END IF;
   RETURN clean;
 END $$;
+
+-- The optional spectator RPC has a public projection which deliberately omits
+-- sync capabilities. Existing installations keep their exact token checks,
+-- fields, owner and grants. The pending web-links proposal also handles the
+-- reverse installation order without requiring this migration to be replayed.
+DO $upgrade$
+DECLARE definition text; signature regprocedure:=to_regprocedure('public.spectator_board(text)');
+        old_projection text:=$old$RETURN jsonb_build_object('contest_id',c.id$old$;
+        public_projection text:=$new$RETURN jsonb_strip_nulls(jsonb_build_object('ended_early_at',to_jsonb(c)->'ended_early_at')) || jsonb_build_object('contest_id',c.id$new$;
+BEGIN
+  IF signature IS NOT NULL THEN
+    SELECT pg_get_functiondef(signature) INTO definition;
+    IF strpos(definition,public_projection)=0 THEN
+      IF strpos(definition,old_projection)=0 THEN RAISE EXCEPTION 'UNRECOGNIZED_SPECTATOR_PROJECTION'; END IF;
+      EXECUTE replace(definition,old_projection,public_projection);
+    END IF;
+  END IF;
+END $upgrade$;
 
 REVOKE ALL ON FUNCTION public.guard_round_identity(),public.remember_tournament_structure(),public.guard_ended_watch_enrollment(),public.guard_ended_round_score(),public.guard_ended_watch(),
  public.seal_watch_round(uuid,jsonb,timestamptz),public.end_casual_round(uuid,bigint),public.end_published_round(text,jsonb)

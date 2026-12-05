@@ -125,3 +125,19 @@ test('a guest who cannot get a session is never told to sign in: the website has
   // Anything else keeps its own message.
   expect(guestSessionMessage(Error('This link is no longer active. Ask the organizer for a new one.'))).toBe('This link is no longer active. Ask the organizer for a new one.');
 });
+
+test('anonymous spectator projection preserves recorded holes and withholds an incomplete early settlement', () => {
+  const { restoreOwnerContest } = loader({})('src/services/restore-owner-contest.ts');
+  const { earlyEndHasUnsettledResults } = loader({})('src/services/round-lifecycle.ts');
+  const { capabilities: privateCapabilities, ...publicBoard } = snapshot({ p1: [4] });
+  expect(earlyEndHasUnsettledResults(restoreOwnerContest(publicBoard))).toBe(false);
+  const endedAt = '2026-12-05T15:00:00.000Z';
+  const ended = { ...publicBoard, completed: true, ended_early_at: endedAt };
+  const restored = restoreOwnerContest(ended);
+  expect(restored.completionReason).toBe('ended_early');
+  expect(restored.endedAt).toBe(endedAt);
+  expect(restored.joinCode).toBeUndefined();
+  expect(earlyEndHasUnsettledResults(restored)).toBe(true);
+  expect(money(ended)).toEqual({ pending: true, net: [], payments: [] });
+  expect(leaderboard(ended).find(row => row.name === 'Matt')).toMatchObject({ thru: 1, strokes: 4 });
+});

@@ -11,11 +11,11 @@ BEGIN
   END;
   RAISE EXCEPTION 'Expected % for %',message,statement;
 END $$;
-GRANT EXECUTE ON FUNCTION pg_temp.check_ok(boolean,text),pg_temp.expect_error(text,text,text) TO authenticated;
-SELECT gen_random_uuid() AS host,gen_random_uuid() AS member,gen_random_uuid() AS outsider,
+GRANT EXECUTE ON FUNCTION pg_temp.check_ok(boolean,text),pg_temp.expect_error(text,text,text) TO authenticated,anon;
+SELECT gen_random_uuid() AS host,gen_random_uuid() AS member,gen_random_uuid() AS outsider,gen_random_uuid() AS purger,gen_random_uuid() AS successor,
        gen_random_uuid() AS ordinary,gen_random_uuid() AS empty_card,gen_random_uuid() AS tournament,
        gen_random_uuid() AS unknown_kind,gen_random_uuid() AS multiple,gen_random_uuid() AS grouped,gen_random_uuid() AS watch_id,gen_random_uuid() AS player,gen_random_uuid() AS op \gset
-INSERT INTO auth.users(id) VALUES (:'host'),(:'member'),(:'outsider');
+INSERT INTO auth.users(id) VALUES (:'host'),(:'member'),(:'outsider'),(:'purger'),(:'successor');
 INSERT INTO public.contests(id,owner_id,name,course,protocol,sync_enabled,invite_code,event_kind,is_tournament) VALUES
  (:'ordinary',:'host','Ordinary','{}',1,true,'ENDTAA','ordinary',false),(:'empty_card',:'host','Empty','{}',1,true,'ENDTAB','ordinary',false),
  (:'tournament',:'host','Tournament','{}',1,true,'ENDTAC','tournament',true),(:'unknown_kind',:'host','Legacy','{}',1,true,'ENDTAD',NULL,false),
@@ -70,6 +70,11 @@ SELECT pg_temp.check_ok(public.end_published_round('watch-only','{}')=:'ended_wa
 SELECT pg_temp.check_ok(public.get_shared_round(:'watch_token')#>'{players,0,scores}'='[0,5,0]' AND public.get_shared_round(:'watch_token')->'games'='[]' AND public.get_shared_round(:'watch_token')->'endedEarly'='true' AND public.get_shared_round(:'watch_token')->'settlementPending'='true','watch blanks/payout preservation');
 SELECT pg_temp.expect_error(format('SELECT public.publish_shared_round(%L,%L)','watch-only',:'card'),'55000','ROUND_ENDED');
 
+SELECT to_regprocedure('public.spectator_board(text)') IS NOT NULL AS has_public_board \gset
+\if :has_public_board
+SELECT public.create_spectator_link(:'ordinary') AS board_token \gset
+SELECT pg_temp.check_ok(NOT (public.spectator_board(:'board_token') ? 'ended_early_at'),'active anonymous contract remains unchanged');
+\endif
 SELECT public.end_casual_round(:'ordinary',(public.sync_capabilities(:'ordinary')->>'revision')::bigint) AS acknowledgment \gset
 SELECT pg_temp.check_ok(public.end_casual_round(:'ordinary',0)=:'acknowledgment'::jsonb,'one end across a retry with old revision');
 SELECT pg_temp.check_ok(public.get_shared_round(:'mirror_token')->'completed'='true'
@@ -91,6 +96,14 @@ SELECT pg_temp.check_ok(:'ended_snapshot'::jsonb->'completed'='true'
  AND :'ended_snapshot'::jsonb#>>'{capabilities,ended_early_at}' IS NOT NULL
  AND :'ended_snapshot'::jsonb#>>'{rounds,0,players,0,cells,5,strokes}'='5'
  AND :'ended_snapshot'::jsonb#>'{rounds,0,players,0,cells,0,strokes}'='null','member reads exact terminal ledger');
+\if :has_public_board
+SET LOCAL ROLE anon;
+SELECT set_config('request.jwt.claims','{}',true);
+SELECT public.spectator_board(:'board_token') AS public_board \gset
+SELECT pg_temp.check_ok(:'public_board'::jsonb->>'ended_early_at'=:'acknowledgment'::jsonb->>'ended_at'
+  AND NOT (:'public_board'::jsonb ?| ARRAY['capabilities','invite_code','owner_id','token'])
+  AND :'public_board'::jsonb#>'{rounds,0,players,0,cells,5,strokes}'='5','anonymous spectator sees terminal time and true cells only');
+\endif
 RESET ROLE;
 INSERT INTO public.contests(id,owner_id,name,course,invite_code,event_kind) VALUES(:'watch_id',:'host','Recovered','{}','ENDTAG','ordinary');
 SELECT pg_temp.expect_error(format('UPDATE public.contests SET protocol=1,sync_enabled=true WHERE id=%L',:'watch_id'),'55000','ROUND_ENDED');
@@ -99,5 +112,21 @@ SELECT pg_temp.check_ok((SELECT count(*)=1 FROM public.score_events e WHERE e.co
 SELECT pg_temp.expect_error(format('UPDATE public.contests SET status=%L WHERE id=%L','active',:'ordinary'),'55000','ROUND_ENDED');
 SELECT pg_temp.expect_error(format('UPDATE public.contest_players SET scores=ARRAY[7] WHERE id=%L',:'player'),'55000','ROUND_ENDED');
 SELECT pg_temp.expect_error(format('UPDATE public.published_rounds SET snapshot=%L WHERE local_id=%L','{}','watch-only'),'55000','ROUND_ENDED');
+-- An ended scorecard must still honor the existing account erasure workflow.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claims',jsonb_build_object('sub',:'purger','role','authenticated','is_anonymous',false)::text,true);
+SELECT public.publish_shared_round('erase-watch',:'card');
+SELECT public.create_share_link('erase-watch') AS erase_token \gset
+RESET ROLE;
+INSERT INTO public.contest_players(contest_id,user_id,name)
+ SELECT w.contest_id,v.uid,v.name FROM public.published_rounds w CROSS JOIN
+ (VALUES (:'purger'::uuid,'Pat'),(:'successor'::uuid,'Lin')) v(uid,name) WHERE w.owner_id=:'purger' AND w.local_id='erase-watch';
+SET LOCAL ROLE authenticated;
+SELECT public.end_published_round('erase-watch',:'card');
+RESET ROLE;
+SELECT public.purge_account(:'purger');
+SELECT pg_temp.check_ok((SELECT owner_id=:'successor' AND snapshot#>>'{players,0,displayName}'='Deleted player'
+ AND snapshot#>'{players,0,scores}'='[0,5,0]' AND snapshot->'endedEarly'='true' FROM public.published_rounds WHERE local_id='erase-watch'),
+ 'account erasure can anonymize names and transfer ownership without changing the frozen card');
 ROLLBACK;
 SELECT 'PASS: early ending' AS result;

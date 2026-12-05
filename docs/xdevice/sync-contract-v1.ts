@@ -30,3 +30,9 @@ export interface SyncSnapshotV1 {
       cells: {hole: number; version: number; strokes: number|null}[]}[];
   }[];
 }
+
+
+/** Public spectator_board projection. It never includes membership, private channel or invite data. */
+export type SpectatorBoardV1 = Omit<SyncSnapshotV1, 'capabilities' | 'invite_code'> & {
+  ended_early_at?: string | null;
+};
