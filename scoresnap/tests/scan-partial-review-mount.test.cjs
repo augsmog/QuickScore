@@ -323,7 +323,7 @@ function mountIntake({ partial, platform = 'web', scanScorecard = jest.fn(), con
     ])),
     'expo-router':{useRouter:()=>({push:value=>calls.push(value)}),useLocalSearchParams:()=>({contestId:'c1',mode:partial?'partial':undefined})},
     'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:0})},
-    'expo-camera':{CameraView:Camera,useCameraPermissions:()=>[{granted:true},noop]},
+    '../../src/services/scorecard-camera':{CameraView:Camera,useCameraPermissions:()=>[{granted:true},noop]},
     'lucide-react-native':Object.fromEntries(['X','Camera','Lock','RotateCcw','Check','SwitchCamera','ImageIcon','Zap','ZapOff'].map(n=>[n,()=>null])),
     'expo-haptics':{impactAsync:noop,notificationAsync:noop,ImpactFeedbackStyle:{Medium:'medium',Light:'light'},NotificationFeedbackType:{Success:'success'}},
     '../../src/ui/theme':theme,

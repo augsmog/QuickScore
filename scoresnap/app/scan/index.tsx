@@ -7,7 +7,8 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { View, Text, Pressable, Image, Dimensions, Platform, TextInput, ScrollView } from "react-native";
 import { useRouter, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { CameraView, useCameraPermissions, FlashMode } from "expo-camera";
+import type { CameraView as CameraHandle, FlashMode } from "expo-camera";
+import { CameraView, useCameraPermissions } from "../../src/services/scorecard-camera";
 import {
   X,
   Camera,
@@ -92,7 +93,7 @@ export default function ScanScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [flashMode, setFlashMode] = useState<FlashOption>("off");
   const [facing, setFacing] = useState<"back" | "front">("back");
-  const cameraRef = useRef<CameraView>(null);
+  const cameraRef = useRef<CameraHandle>(null);
   const insets = useSafeAreaInsets();
   const { canScan, getRemainingFreeScans, isPro } =
     useScanStore();
