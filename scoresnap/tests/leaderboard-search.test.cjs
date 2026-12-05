@@ -106,7 +106,7 @@ function buildScreen({ multiRound = false, r2Holes = 18, r2TeeTime, myGroup = fa
   const deps = {
     '../../../src/services/round-lifecycle': { earlyEndHasUnsettledResults: contest => contest.completionReason === 'ended_early' },
     '../../../src/ui/ClubhouseHoleHeader': { ClubhouseHoleHeader: () => null },
-    '../../../src/ui/EndRoundAction': { EndRoundAction: () => null },
+    '../../../src/ui/EndRoundAction': { EndRoundAction: ({contest}) => React.createElement('RoundAction', {contest}) },
     react: React,
     'react/jsx-runtime': require('react/jsx-runtime'),
     'react-native': rn,
@@ -444,6 +444,7 @@ test('approved membership belonging to another contest cannot enable My group', 
 test('a shortened round reports strokes and holes in roster order, with no final ranking', async () => {
   const tree = await mount({ endedScores: [[3, 0, 4], [4], [], [], []] });
   try {
+    expect(tree.root.findByType('RoundAction').props.contest).toBe(tree.Screen.contest);
     const rows = tree.root.findAll(node => node.type === 'View' && /^recorded-result-/.test(node.props.testID || ''));
     const cells = row => row.findAllByType('Text').map(cell => cell.children.join(''));
     expect(cells(rows[0])).toEqual(['Amy Adams', '2', '7', '−1']);

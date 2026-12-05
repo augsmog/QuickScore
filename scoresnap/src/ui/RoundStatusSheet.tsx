@@ -23,6 +23,8 @@ export function RoundStatusSheet({ contest, visible, onClose }: {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => { onClose(); return true; });
     return () => sub.remove();
   }, [visible, onClose]);
+  const ended = contest.completionReason === "ended_early";
+  const roundAction = visible && <EndRoundAction contest={contest} onRoundChanged={onClose} />;
   return (
     <View pointerEvents={visible ? "auto" : "none"}
       style={[StyleSheet.absoluteFill, { zIndex: 50, elevation: 50, justifyContent: "flex-end",
@@ -36,10 +38,11 @@ export function RoundStatusSheet({ contest, visible, onClose }: {
           Round status
         </Text>
         <ScrollView>
+          {ended && roundAction}
           <OnlineSyncPanel contest={contest} />
           <LiveShare contest={contest} />
           <WebLinks contest={contest} />
-          {visible && <EndRoundAction contest={contest} onEnded={onClose} />}
+          {!ended && roundAction}
         </ScrollView>
         <Pressable testID="round-status-done" accessibilityRole="button" onPress={onClose}
           style={{ minHeight: 52, width: "100%", backgroundColor: COLORS.primary,

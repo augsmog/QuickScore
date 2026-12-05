@@ -221,6 +221,7 @@ const text = async (page, id) => (await page.getByTestId(id).first().innerText()
     step('after the organizer ends the links, B is told so', true, await text(B.page, 'guest-error'));
     await B.page.screenshot({ path: path.join(OUT, 'web-links-4-ended.png') });
     step('scores entered on the web stay after access ends', cells().includes('Chris:4 Dave:5'), cells());
+    await require('./resumed-sessions.cjs')({ browser, view: VIEW, asAdmin, asHost, step });
     step(`at ${WIDTH}x${HEIGHT} nothing is cut off sideways on any guest page`, fits.every(f => f.over === 0), fits.map(f => `${f.name}: ${f.over}px over`).join(' | '));
     step(`at ${WIDTH}x${HEIGHT} every button is at least 44 across`, fits.every(f => !f.small || f.small.size >= 44), fits.map(f => `${f.name}: smallest ${f.small ? f.small.size + ' ("' + f.small.what + '")' : 'none'}`).join(' | '));
     step('guest pages load nothing from outside: no payment scripts, no analytics', outside.size === 0, [...outside].join(' | '));

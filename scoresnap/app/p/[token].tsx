@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import Head from 'expo-router/head';
 import { supabase } from '../../src/db/supabase';
@@ -32,6 +32,27 @@ export default function PlayerLink() {
     } catch (e) { setError(guestSessionMessage(e)); }
   }, [token]);
   useEffect(() => { void open(); }, [open]);
+
+  // Guests who haven't picked a player yet have no membership subscription.
+  // Keep this open link usable when the organizer pauses or resumes the round.
+  const picking = !!roster && !player;
+  useEffect(() => {
+    if (!picking) return;
+    let mounted = true, fetching = false;
+    async function refresh() {
+      if (fetching || AppState.currentState === 'background') return;
+      fetching = true;
+      try {
+        const found = await api.roster(token);
+        if (mounted) setRoster(found);
+      } catch (e) {
+        if (mounted && (e as { code?: string }).code === '22023') { setRoster(null); setError(guestSessionMessage(e)); }
+      } finally { fetching = false; }
+    }
+    const timer = setInterval(refresh, 30000);
+    const visibility = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+    return () => { mounted = false; clearInterval(timer); visibility.remove(); };
+  }, [token, picking]);
 
   async function pick(playerId: string) {
     setBusy(true); setError('');

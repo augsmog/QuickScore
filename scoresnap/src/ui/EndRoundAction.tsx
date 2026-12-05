@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
+import { showAlert } from '@/services/platform-alert';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FullScreenSheet, SheetSurface } from './SafeScreen';
-import { mayEndRoundEarly } from '../services/round-lifecycle';
+import { mayEndRoundEarly, mayResumeRound } from '../services/round-lifecycle';
 import { useAuthStore } from '../stores/auth-store';
 import { useContestStore, type Contest } from '../stores/contest-store';
 import { useGuestStore } from '../stores/guest-store';
@@ -16,13 +17,45 @@ export function useRoundActor(id: string) {
   return { actorId, anonymous, membership, guestBound };
 }
 
-export function EndRoundAction({ contest, onEnded }: { contest: Contest; onEnded?: () => void }) {
+type RoundActionProps = { contest: Contest; onRoundChanged?: () => void };
+
+export function EndRoundAction({ contest, onRoundChanged }: RoundActionProps) {
   const actor = useRoundActor(contest.id);
+  if (mayEndRoundEarly(contest, actor)) return <EndAction contest={contest} onRoundChanged={onRoundChanged} />;
+  if (mayResumeRound(contest, actor)) return <ResumeAction contest={contest} onRoundChanged={onRoundChanged} />;
+  return null;
+}
+
+function ResumeAction({ contest, onRoundChanged }: RoundActionProps) {
+  const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
+  const resume = async () => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      // A stale press must not reopen a different ending, even if another device closed the round again.
+      await useContestStore.getState().resumeRound(contest.id, contest.endedAt);
+      onRoundChanged?.();
+    } catch (reason) {
+      showAlert('Unable to resume round', reason instanceof Error ? reason.message : 'Try again.');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  };
+  return <Pressable testID="resume-round" accessibilityRole="button" accessibilityLabel="Resume round"
+    accessibilityHint="Open this scorecard for scoring again." disabled={busy} accessibilityState={{ disabled: busy, busy }}
+    onPress={resume} style={styles.trigger}>
+    <Text accessibilityLiveRegion="polite" style={styles.link}>{busy ? 'Resuming…' : 'Resume round'}</Text>
+  </Pressable>;
+}
+
+function EndAction({ contest, onRoundChanged }: RoundActionProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const pending = useRef(false);
-  if (!mayEndRoundEarly(contest, actor)) return null;
 
   const confirm = async () => {
     if (pending.current) return;
@@ -33,7 +66,7 @@ export function EndRoundAction({ contest, onEnded }: { contest: Contest; onEnded
       // The store checks current ownership and event kind again, and waits for the authoritative write.
       await useContestStore.getState().endRoundEarly(contest.id);
       setOpen(false);
-      onEnded?.();
+      onRoundChanged?.();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The round could not be ended. Try again.');
     } finally {
@@ -56,7 +89,7 @@ export function EndRoundAction({ contest, onEnded }: { contest: Contest; onEnded
             <ScrollView bounces={false} contentInsetAdjustmentBehavior="never" style={styles.scroll} contentContainerStyle={styles.content}>
               <Text accessibilityRole="header" style={styles.title}>End this round?</Text>
               <Text style={styles.body}>
-                {hasScores ? 'No one can edit scores after this. Unplayed holes stay blank.' : 'No scores have been recorded. Ending now closes the card for everyone.'}
+                {hasScores ? 'Scoring closes for everyone. Unplayed holes stay blank. You can resume this round later.' : 'No scores have been recorded. Scoring closes for everyone. You can resume this round later.'}
               </Text>
               {!!error && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
               <View style={styles.buttons}>

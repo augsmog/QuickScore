@@ -10,6 +10,7 @@ import { COLORS, FONTS } from './theme';
 import { CLUBHOUSE, ClubhouseHoleArt } from './ClubhouseHoleHeader';
 
 const api = playerLinkApi((name, args) => supabase.rpc(name, args) as unknown as Promise<{ data: any; error: any }>);
+const FLAGGED = "Sent to your group's scorekeeper to approve. The score already entered counts until they decide.";
 
 /**
  * The web guest's round: one group's card to keep, and the live board with the money.
@@ -69,6 +70,30 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
     if (arrived.length === Object.keys(unsent).length) setStatus(s => s.startsWith('Not sent yet') ? 'Back online. Your scores were sent.' : s);
   }, [cellsNow, unsent]);
 
+  // A host can end and resume while this browser has no signal. The server
+  // rejects drafts from that earlier round state even on a previously blank hole.
+  useEffect(() => {
+    if (!cellsNow?.capabilities.resumed_at || cellsNow.completed || !Object.keys(unsent).length) return;
+    let current = true;
+    async function reconcile() {
+      const queue = await onlineQueue();
+      for (const entry of queue.entries) {
+        const { contest_id, round_id, player_id, hole } = entry.draft;
+        const key = `${round_id}:${player_id}:${hole}`;
+        if (!current || contest_id !== contestId || entry.localEdit || entry.state !== 'conflict' || !(key in unsent)) continue;
+        await resolveOnlineConflict(entry.id, 'keep-current');
+        setUnsent(scores => {
+          if (scores[key] !== entry.draft.strokes) return scores;
+          const next = { ...scores }; delete next[key]; return next;
+        });
+        setStatus((entry.receipt as { flagged?: boolean })?.flagged ? FLAGGED :
+          `Your unsent edit on hole ${hole} was not applied. Review the current score and enter it again if needed.`);
+      }
+    }
+    void reconcile().catch(() => {});
+    return () => { current = false; };
+  }, [cellsNow, contestId, unsent]);
+
   if (!event) return <Text style={styles.note}>Loading the round…</Text>;
   const { snapshot } = event;
   const card = groupCard(snapshot, playerId);
@@ -79,7 +104,6 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
   const endedEarly = Boolean(snapshot.capabilities.ended_early_at);
   const reopened = !endedEarly && !!reopenedUntil && Date.parse(reopenedUntil) > Date.now();
   const closed = endedEarly || (snapshot.completed && !reopened) || (!snapshot.completed && snapshot.capabilities.enabled !== true);
-  const FLAGGED = "Sent to your group's scorekeeper to approve. The score already entered counts until they decide.";
 
   async function save(player: string, strokes: number | null) {
     if (!card || closed) return;
@@ -148,7 +172,7 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
         <Text style={[styles.tabText, tab === name && { color: COLORS.primary }]}>{name === 'card' ? 'Scorecard' : 'Leaderboard'}</Text>
       </Pressable>)}
     </View>
-    {!!status && <Text testID="guest-status" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>}
+    {!!status && !endedEarly && <Text testID="guest-status" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.status}>{status}</Text>}
 
     {tab === 'card' && !card && <Text style={styles.note}>Your player is not in a group yet. Ask the organizer.</Text>}
     {tab === 'card' && card && <View style={{ gap: 12 }}>
@@ -180,10 +204,10 @@ export function GuestGroupCard({ contestId, playerId, onGone }: { contestId: str
       {card.players.map(player => {
         const key = `${card.round.id}:${player.id}:${current}`;
         const server = player.cells.find(c => c.hole === current)?.strokes ?? null;
-        const asked = flags.find(f => f.mine && f.player_id === player.id && f.round_id === card.round.id && f.hole === current);
+        const asked = !endedEarly && flags.find(f => f.mine && f.player_id === player.id && f.round_id === card.round.id && f.hole === current);
         // While my change waits for approval, + and − step from what I asked for.
-        const waiting = key in unsent;
-        const value = key in pending ? pending[key] : waiting ? unsent[key] : asked ? asked.proposed_strokes : server;
+        const waiting = !endedEarly && key in unsent;
+        const value = !endedEarly && key in pending ? pending[key] : waiting ? unsent[key] : asked ? asked.proposed_strokes : server;
         const total = player.cells.reduce((sum, c) => sum + (c.strokes ?? 0), 0);
         return <View key={player.id} style={styles.row}>
           <View style={{ flex: 1, minWidth: 0 }}>

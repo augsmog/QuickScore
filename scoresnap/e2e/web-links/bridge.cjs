@@ -14,7 +14,15 @@ const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
 const calls = [];
 const signatures = new Map();
 function signature(fn) {
-  if (!signatures.has(fn)) signatures.set(fn, psql(`select coalesce(string_agg(format('%I => ((:''args''::jsonb)->>%L)::%s', n, n, t::regtype), ', ' order by o),'') from pg_proc p, unnest(p.proargnames, p.proargtypes::oid[]) with ordinality a(n,t,o) where p.pronamespace='public'::regnamespace and p.proname=:'fn';`.replace(":'fn'", `'${fn.replace(/[^a-z_]/g, '')}'`).replace(/:''args''/g, "PLACEHOLDER")).trim());
+  if (!signatures.has(fn)) {
+    const spec = psql(`select json_build_object(
+      'set', p.proretset,
+      'args', coalesce((select string_agg(format('%I => ((PLACEHOLDER::jsonb)->>%L)::%s',
+        p.proargnames[t.ordinality], p.proargnames[t.ordinality], t.argtype::regtype), ', ' order by t.ordinality)
+        from unnest(p.proargtypes::oid[]) with ordinality as t(argtype,ordinality)), '')
+    ) from pg_proc p where p.pronamespace='public'::regnamespace and p.proname=:'fn';`, { fn }).trim();
+    signatures.set(fn, JSON.parse(spec));
+  }
   return signatures.get(fn);
 }
 function session(id) {
@@ -40,10 +48,13 @@ http.createServer((q, s) => {
       if (url === '/auth/v1/user') return s.end(JSON.stringify(session(claims.sub).user));
       if (url.startsWith('/rest/v1/rpc/')) {
         const fn = url.slice('/rest/v1/rpc/'.length);
-        const named = signature(fn).replace(/PLACEHOLDER/g, ":'args'");
+        const spec = signature(fn);
+        const named = spec.args.replace(/PLACEHOLDER/g, ":'args'");
+        const invoke = `public.${fn.replace(/[^a-z_]/g, '')}(${named})`;
+        const result = spec.set ? `select coalesce(json_agg(row), '[]'::json) from ${invoke} row` : `select to_json(${invoke})`;
         const jwt = claims && claims.sub ? JSON.stringify({ sub: claims.sub, role: 'authenticated', is_anonymous: !!claims.is_anonymous }) : '{}';
         try {
-          const out = psql(`begin; set local role ${claims && claims.sub ? 'authenticated' : 'anon'}; select set_config('request.jwt.claims', :'jwt', true), set_config('request.headers', :'hdr', true) \\g /dev/null\nselect to_json(public.${fn.replace(/[^a-z_]/g, '')}(${named})); commit;`, { args: body || '{}', jwt, hdr: JSON.stringify(Object.fromEntries(Object.entries(q.headers).filter(([k]) => /^x-[a-z-]+$/.test(k)).map(([k, v]) => [k, String(v).replace(/[^\x20-\x7e]/g, '')]))) });
+          const out = psql(`begin; set local role ${claims && claims.sub ? 'authenticated' : 'anon'}; select set_config('request.jwt.claims', :'jwt', true), set_config('request.headers', :'hdr', true) \\g /dev/null\n${result}; commit;`, { args: body || '{}', jwt, hdr: JSON.stringify(Object.fromEntries(Object.entries(q.headers).filter(([k]) => /^x-[a-z-]+$/.test(k)).map(([k, v]) => [k, String(v).replace(/[^\x20-\x7e]/g, '')]))) });
           calls.push(`${fn} ok`); return s.end(out.trim() || 'null');
         } catch (e) {
           const text = String(e.stderr || e.message);

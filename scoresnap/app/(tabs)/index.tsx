@@ -48,7 +48,7 @@ function RoundRow({ contest, onOpen, onDelete }: { contest: Contest; onOpen: () 
         <Text style={styles.roundTitle}>{contest.name || course.name}</Text>
         {contest.name && <Text style={styles.course}>{course.name}</Text>}
         <Text style={styles.meta}>
-          {finished ? `${status} · ${localDate(contest.createdAt)}` : gameSummary}
+          {finished ? `${status} · ${localDate(contest.endedAt ?? contest.createdAt)}` : gameSummary}
           {" · "}{players} players · ${contest.betUnit}/unit
         </Text>
       </View>
@@ -99,7 +99,8 @@ export default function HomeScreen() {
   const addContest = useContestStore((s) => s.addContest);
   const deleteContest = useContestStore((s) => s.deleteContest);
   const activeContests = contests.filter((c) => c.status === "active");
-  const completedContests = contests.filter((c) => c.status === "completed");
+  const completedContests = contests.filter((c) => c.status === "completed")
+    .sort((a, b) => Date.parse(b.endedAt ?? b.createdAt) - Date.parse(a.endedAt ?? a.createdAt));
   const [showGameLibrary, setShowGameLibrary] = useState(false);
   const [selectedGame, setSelectedGame] = useState<GameTypeInfo | null>(null);
   const hasSeenDemo = useOnboardingStore((s) => s.hasSeenDemo);

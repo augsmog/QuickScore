@@ -6,6 +6,9 @@ export interface SyncCapabilitiesV1 {
   enabled: boolean; revision: number; channel: SyncChannelV1;
   event_kind?: 'ordinary' | 'tournament' | null;
   ended_early_at?: string | null;
+  can_resume_early_end?: boolean;
+  last_early_end_at?: string | null;
+  resumed_at?: string | null;
 }
 export interface MySyncStatusV1 {
   api_version: 1;

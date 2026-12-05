@@ -9,6 +9,7 @@ export const linkExpired = (expiresAt: string, now = Date.now()) => !Number.isFi
 
 export interface SharedRound {
   completed: boolean;
+  resumedAt?: string;
   eventKind?: Contest['eventKind'];
   completionReason?: 'ended_early';
   settlementPending?: boolean;
@@ -65,6 +66,7 @@ export function buildSnapshot(contest: Contest): SharedRound {
   const totals = calcStrokePlay(players, contest.course);
   return {
     completed: contest.status === 'completed',
+    ...(contest.watchResumeGeneration ? { resumedAt: contest.watchResumeGeneration } : {}),
     ...(contest.eventKind ? { eventKind: contest.eventKind } : {}),
     ...(contest.completionReason === 'ended_early' ? { endedEarly: true, completionReason: contest.completionReason, settlementPending: hasUnsettledRoundInputs(contest) } : {}),
     players: players.map(p => {

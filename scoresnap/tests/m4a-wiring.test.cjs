@@ -18,3 +18,17 @@ test('host UI fallback discovers only after explicit denial, preserving transpor
 
 test('root foreground retains owner-host through discovery and transport failure then retries',()=>run(fixture+`const mod=await import('./src/services/online-client.ts');const {onlineClient,rootRefresh}=mod.default??mod;let view=null,fail=false,replays=0;const api=onlineClient(async n=>{if(fail&&n==='list_join_requests')throw Error('offline');return {data:n==='my_sync_status'?{api_version:1,memberships:[],requests:[]}:n==='sync_capabilities'?cap:n==='fetch_snapshot'?snapshot:[],error:null}},(id,member,s)=>view=s);await api.rejoinHost('c');const refresh=rootRefresh(async()=> 'actor',()=>view?['c']:[],api,async()=>replays++);fail=true;await assert.rejects(refresh(),/offline/);assert(view,'root must retain host view');fail=false;await refresh();assert(view);assert.equal(replays,1);`));
 test('host proof and membership-only discovery succeed in both response orders; denial still wins',()=>run(fixture+`const mod=await import('./src/services/online-client.ts');const {onlineClient}=mod.default??mod;for(const discoveryFirst of [true,false]){let release;let view=null;const api=onlineClient(async n=>({data:n==='list_join_requests'?await new Promise(r=>release=r):n==='my_sync_status'?{api_version:1,memberships:[],requests:[]}:n==='sync_capabilities'?cap:snapshot,error:null}),(id,member,s)=>view=s);const work=api.rejoinHost('c');if(discoveryFirst)await api.discover();release([]);await work;if(!discoveryFirst)await api.discover();assert(view,'membership absence must not invalidate owner proof');api.deny('c');assert.equal(view,null);}`));
+
+test('a refused queued write still fetches the current round for the same identity', () => run(`
+  const mod = await import('./src/services/online-client.ts');
+  const { foregroundRetry } = mod.default ?? mod;
+  let actor = 'player', reads = 0;
+  const refresh = foregroundRetry(async () => actor,
+    async () => { throw Error('writes paused'); }, async () => { reads++; });
+  await assert.rejects(refresh(), /writes paused/);
+  assert.equal(reads, 1);
+  const switched = foregroundRetry(async () => actor,
+    async () => { actor = 'other'; throw Error('writes paused'); }, async () => { reads++; });
+  await assert.rejects(switched(), /Identity changed/);
+  assert.equal(reads, 1);
+`));

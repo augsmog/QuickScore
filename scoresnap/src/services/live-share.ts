@@ -29,11 +29,26 @@ export async function endWatchRound(contest: Contest, actorId: string): Promise<
   const { data: { session } } = await supabase.auth.getSession();
   assertLiveShareActor(session, actorId);
   const snapshot = buildSnapshot({ ...contest, status: 'completed', completionReason: 'ended_early' });
-  const { data, error } = await supabase.rpc('end_published_round', { p_local_id: contest.id, p_snapshot: snapshot });
+  const { data, error } = await supabase.rpc('end_resumable_published_round', { p_local_id: contest.id, p_snapshot: snapshot });
+  if (error && ['42883','PGRST202'].includes(error.code))
+    throw new Error('This server needs the resume update before this app can end a round.');
   if (error || data?.status !== 'ended' || typeof data.ended_at !== 'string')
     throw new Error('The shared scoreboard did not confirm the end. Reconnect and try again.');
   if (!data.snapshot) throw new Error('The server did not return the saved scoreboard. Reconnect and retry.');
   return { contest: applySealedWatchCard(contest, data.snapshot), endedAt: data.ended_at };
+}
+
+/** Resume exactly the frozen watch generation that the organizer was looking at. */
+export async function resumeWatchRound(contest: Contest, actorId: string) {
+  await queue.catch(() => {});
+  const { data: { session } } = await supabase.auth.getSession();
+  assertLiveShareActor(session, actorId);
+  if (!contest.endedAt) throw new Error('The saved scoreboard has no early-end confirmation.');
+  const { data, error } = await supabase.rpc('resume_published_round', { p_local_id: contest.id, p_expected_ended_at: contest.endedAt });
+  if (error || data?.status !== 'active' || data.previous_ended_at !== contest.endedAt ||
+      typeof data.resumed_at !== 'string' || !data.snapshot)
+    throw new Error('The shared scoreboard did not confirm the resume. Reconnect and try again.');
+  return { contest: applySealedWatchCard(contest, data.snapshot), resumedAt: data.resumed_at as string };
 }
 
 export async function createLiveLink(contest: Contest, expectedActorId = actorIdNow()) {

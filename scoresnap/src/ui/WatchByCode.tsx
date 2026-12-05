@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import Head from 'expo-router/head';
 import { supabase } from '../db/supabase';
-import { client, onlineEnabled, refreshOnline, remoteIdentity, watchOnline } from '../services/cross-device';
+import { client, onlineEnabled, remoteIdentity, watchOnline } from '../services/cross-device';
 import { guestSessionMessage, playerLinkApi } from '../services/player-link';
 import { useOnlineStore } from '../stores/online-store';
 import { RoundBoard } from './RoundBoard';
@@ -38,7 +38,7 @@ export function WatchByCode({ initialCode }: { initialCode: string }) {
   useEffect(() => {
     if (!contestId) return;
     let stop: (() => void) | undefined;
-    const refresh = async () => { await refreshOnline(); return useOnlineStore.getState().events[contestId]?.snapshot ?? null; };
+    const refresh = () => client.rejoin(contestId);
     const change = (state: string) => { stop?.(); stop = undefined; if (state === 'active') stop = watchOnline(contestId, refresh, () => {}); };
     change(AppState.currentState ?? 'active');
     const sub = AppState.addEventListener('change', change);

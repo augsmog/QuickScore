@@ -151,7 +151,10 @@ export default function LeaderboardScreen() {
     return <View style={{ flex: 1, backgroundColor: COLORS.bg }}>
       {plate}
       <ScrollView testID="round-recorded-results" contentContainerStyle={{ padding: 20 }}>
-        <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, color: COLORS.text }}>Round results</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <Text accessibilityRole="header" style={{ ...TYPOGRAPHY.headline, flexShrink: 1, color: COLORS.text }}>Round results</Text>
+          <EndRoundAction contest={contest} />
+        </View>
         <Text style={{ ...TYPOGRAPHY.caption, color: COLORS.textDim, marginVertical: 12 }}>
           {hasScores ? "Totals cover each player’s recorded holes." : "No scores recorded"}
         </Text>

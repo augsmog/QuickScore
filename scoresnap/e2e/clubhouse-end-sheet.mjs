@@ -20,7 +20,7 @@ Object.assign(round, {
 });
 round.groups[0].players.forEach(player => player.scores.fill(0, 3));
 
-async function openScorecard(viewport, owner, insets = noInsets) {
+async function openScorecard(viewport, owner, insets = noInsets, card = round) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
   await containOffline(context, base);
   await context.addInitScript(({ round, owner }) => {
@@ -30,7 +30,10 @@ async function openScorecard(viewport, owner, insets = noInsets) {
       const seed = (key, state) => localStorage.setItem(key, JSON.stringify({ version: 0, state }));
       seed('snapscore-auth', { session: { user }, user, isAnonymous: true });
       seed('snapscore-onboarding', { hasCompletedOnboarding: true, hasSeenDemo: true });
-      seed(key, { contests: [round], activeContestId: round.id });
+      const otherCards = ['Friday', 'Thursday', 'Wednesday'].map(name => ({
+        ...round, id: name, name, createdAt: '2026-11-01T12:00:00Z', status: 'completed', completionReason: undefined,
+      }));
+      seed(key, { contests: [...otherCards, round], activeContestId: round.id });
     }
     // Observe production AsyncStorage writes, including duplicate terminal saves.
     const setItem = Storage.prototype.setItem;
@@ -41,7 +44,7 @@ async function openScorecard(viewport, owner, insets = noInsets) {
       }
       return setItem.call(this, field, value);
     };
-  }, { round, owner });
+  }, { round: card, owner });
   const page = await context.newPage();
   // Set the browser's CSS env(safe-area-inset-*) values before either RN provider mounts.
   const cdp = await context.newCDPSession(page);
@@ -118,7 +121,9 @@ async function checkGeometry(page, sheet, largeText, expectedInsets) {
     assert.ok(target.left >= insets.left && target.right <= width - insets.right, name + ' clears the side safe areas');
     if (name === 'confirm') {
       endButtonBottomGap = height - target.bottom;
-      assert.equal(endButtonBottomGap, 24 + insets.bottom, 'final button clears the viewport bottom by 24px plus the measured safe inset');
+      // Chromium can return fractional CSS pixels after scrolling enlarged text.
+      assert.ok(Math.abs(endButtonBottomGap - (24 + insets.bottom)) < 0.5,
+        'final button clears the viewport bottom by 24px plus the measured safe inset');
     }
     if (width <= 390) {
       assert.deepEqual([target.left - left, right - target.right], [20, 20], name + ' keeps compact horizontal padding inside the surface');
@@ -167,6 +172,33 @@ try {
       await page.getByTestId('round-status-chip').waitFor();
       assert.equal(await trigger.count(), 0);
       assert.deepEqual(await savedRound(page), ended, 'the same finished card survives a reload');
+      if (width === 390) {
+        await page.goto(base);
+        await page.getByText('FINISHED ROUNDS', { exact: true }).waitFor();
+        // The recently ended card remains discoverable even when it was created before three other rounds.
+        await page.getByTestId('home-round-' + round.id).click();
+      }
+      let resume = page.getByTestId('resume-round').filter({ visible: true });
+      if (largeText) {
+        await page.getByTestId('round-status-chip').click();
+        resume = page.getByTestId('round-status-sheet').getByTestId('resume-round');
+      }
+      await resume.click();
+      await page.waitForFunction(id => JSON.parse(localStorage.getItem('snapscore-contests')).state.contests
+        .some(c => c.id === id && c.status === 'active'), round.id);
+      const resumed = await savedRound(page);
+      assert.equal(resumed.completionReason, undefined);
+      assert.equal(resumed.endedAt, undefined);
+      assert.deepEqual(resumed.groups, initial.groups, 'resume preserves all previously recorded strokes and blanks');
+      if (await page.getByTestId('round-status-done').isVisible()) await page.getByTestId('round-status-done').click();
+      const name = round.groups[0].players[0].name;
+      await page.getByTestId('score-plus-' + name).click();
+      await page.waitForFunction(id => JSON.parse(localStorage.getItem('snapscore-contests')).state.contests
+        .find(c => c.id === id).groups[0].players[0].scores[0] === 5, round.id);
+      await page.reload();
+      await trigger.waitFor();
+      assert.equal((await savedRound(page)).groups[0].players[0].scores[0], 5, 'edits on the resumed round persist');
+      assert.equal(await page.getByTestId('resume-round').count(), 0);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }
@@ -179,5 +211,19 @@ try {
     assert.equal((await savedRound(page)).status, 'active');
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
-  console.log('PASS cancel, nested status, duplicate confirmation, persisted scorecard and organizer authority');
+  for (const [owner, card] of [
+    [false, { ...round, status: 'completed', completionReason: 'ended_early', endedAt: '2026-11-02T12:00:00Z' }],
+    [true, { ...round, status: 'completed' }],
+    [true, { ...round, status: 'completed', eventKind: 'tournament', isTournament: true }],
+  ]) {
+    const { context, page } = await openScorecard({width:390,height:844}, owner, noInsets, card);
+    try {
+      await page.getByTestId('clubhouse-score-plate').waitFor();
+      assert.equal(await page.getByTestId('resume-round').count(), 0);
+      await page.getByTestId('round-status-chip').click();
+      await page.getByTestId('round-status-sheet').waitFor();
+      assert.equal(await page.getByTestId('resume-round').count(), 0);
+    } finally { await context.close(); }
+  }
+  console.log('PASS cancel, saved early end, recovery from history and Status, resumed scoring, and organizer permissions');
 } finally { await browser.close(); }

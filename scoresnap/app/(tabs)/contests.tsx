@@ -16,7 +16,7 @@ function RoundRow({ contest, featured, onPress }: { contest: Contest; featured?:
     <AnimatedPressable accessibilityLabel={`Open round, ${contest.name}`} onPress={onPress} style={[styles.row, featured && styles.featured]}>
       <View style={styles.details}>
         <Text style={[styles.name, { color }]}>{contest.name}</Text>
-        <Text style={[styles.meta, { color: secondary }]}>{contest.course.name} · {count} players</Text>
+        <Text style={[styles.meta, { color: secondary }]}>{contest.course.name} · {count} players{contest.completionReason === "ended_early" ? " · Ended early" : ""}</Text>
         {contest.status === "active" && (
           <Text style={[styles.meta, { color: secondary }]}>{games}{games ? " · " : ""}${contest.betUnit}/unit</Text>
         )}
@@ -32,7 +32,7 @@ function RoundRow({ contest, featured, onPress }: { contest: Contest; featured?:
 export default function ContestsScreen() {
   const router = useRouter();
   const contests = useContestStore(state => state.contests);
-  const sorted = [...contests].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const sorted = [...contests].sort((a, b) => Date.parse(b.endedAt ?? b.createdAt) - Date.parse(a.endedAt ?? a.createdAt));
   const active = sorted.filter(round => round.status === "active");
   const finished = sorted.filter(round => round.status === "completed");
 
