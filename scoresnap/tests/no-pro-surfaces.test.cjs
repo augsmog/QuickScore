@@ -89,7 +89,7 @@ test('Pro-on trial line is Pro-only and never mentions Tournament Director', () 
 // Mount the actual app/paywall.tsx screen (same idiom as AC-PW tests in
 // paywall-clubhouse-ledger.test.cjs) with a live proEnabled()=>false, the exact way a free user
 // reaches /paywall?tier=td, and check the real rendered text -- not just the pure helper's output.
-function mountPaywall({ proEnabledNow = false, target = 'td', ownerTier = 'free' } = {}) {
+function mountPaywall({ proEnabledNow = false, target = 'td', ownerTier = 'free', tdOn = true } = {}) {
   const states = []; let cursor = 0;
   const jsx = (type, props) => ({ type, props });
   const Screen = load('app/paywall.tsx', {
@@ -97,12 +97,12 @@ function mountPaywall({ proEnabledNow = false, target = 'td', ownerTier = 'free'
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-native': { Platform: { OS: 'ios' }, View: 'View', Text: 'Text', ScrollView: 'ScrollView', Pressable: 'Pressable', Alert: { alert: () => {} }, Linking: { openURL: () => {} }, StyleSheet: { create: x => x } },
     'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
-    'expo-router': { useRouter: () => ({ back: () => {} }), useLocalSearchParams: () => ({ tier: target }) },
+    'expo-router': { Redirect: 'Redirect', useRouter: () => ({ back: () => {} }), useLocalSearchParams: () => ({ tier: target }) },
     '@expo-google-fonts/inter': { useFonts: () => [true] },
     '@/services/platform-alert': { showAlert: () => {} },
     '../src/ui/SafeScreen': { SafeScreen: 'SafeAreaView' },
     '../src/services/purchases': { getPackages: async () => ({ annual: null, monthly: null, td_annual: null, td_monthly: null }), purchasePackage: async () => true, restorePurchases: async () => true, syncProStatus: async () => {} },
-    '../src/services/paywall-plans': plans, '../src/services/entitlements': { proEnabled: () => proEnabledNow },
+    '../src/services/paywall-plans': plans, '../src/services/entitlements': { proEnabled: () => proEnabledNow, tdEnabled: () => tdOn },
     '../src/stores/scan-store': { useScanStore: f => f({ tier: ownerTier }) },
     '../src/config/support': load('src/config/support.ts'), '../src/config/posthog': { posthog: null },
     '../src/ui/paywall-tokens': load('src/ui/paywall-tokens.ts'), '../src/ui/paywall-icons': { PaywallIcon: 'Icon', PaywallRadio: 'Radio' },
@@ -129,7 +129,7 @@ test('the actual mounted /paywall screen keeps every leftover string when the fl
 
 test('the real screens wire the live flag through, not a hardcoded default', () => {
   const paywallScreen = read('app/paywall.tsx');
-  expect(paywallScreen).toMatch(/import\s*\{\s*proEnabled\s*\}\s*from\s*['"]\.\.\/src\/services\/entitlements['"]/);
+  expect(paywallScreen).toMatch(/import\s*\{\s*proEnabled(?:,\s*tdEnabled)?\s*\}\s*from\s*['"]\.\.\/src\/services\/entitlements['"]/);
   expect(paywallScreen).toMatch(/buildPaywallView\(packages,\s*eligible,\s*tier,\s*selection,\s*proEnabled\(\)\)/);
   // The default selection must not point at a plan that render() is about to hide.
   expect(paywallScreen).toMatch(/target === ['"]td['"]\s*\|\|\s*!proEnabled\(\)\s*\?\s*['"]td['"]\s*:\s*['"]pro['"]/);
@@ -148,4 +148,14 @@ test('TD never shows or offers a trial even when a caller reports its annual pro
     expect(v.cta).not.toMatch(/trial/i);
     expect(v.billed).not.toMatch(/^Then/);
   }
+});
+
+// AUG-1601: with Pro and TD both off a free account never sees the paywall; subscribers still reach it.
+test('direct /paywall and /paywall?tier=td with both flags off: free account is redirected, subscribers stay', () => {
+  for (const target of ['td', undefined]) {
+    const r = mountPaywall({ target, tdOn: false });
+    expect(r.type).toBe('Redirect'); expect(r.props.href).toBe('/(tabs)');
+    for (const tier of ['pro', 'td']) expect(mountPaywall({ target, tdOn: false, ownerTier: tier }).type).not.toBe('Redirect');
+  }
+  expect(mountPaywall({ tdOn: true }).type).not.toBe('Redirect');
 });

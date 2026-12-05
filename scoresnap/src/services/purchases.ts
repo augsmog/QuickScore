@@ -54,10 +54,11 @@ function isNativeModuleAvailable(): boolean {
  * (Expo Go, simulators without StoreKit config, etc.).
  */
 let initialization: Promise<void> | undefined;
+/** Selling is on only while Pro or Tournament Director is switched on for this build. */
+const sellingEnabled = (): boolean => proEnabled() || tdEnabled();
 export function initPurchases(userId?: string): Promise<void> {
-  // Release 1.0.1 ships free: with Pro and Tournament Director both off there is nothing to sell, so
-  // RevenueCat is never configured, no offerings are requested and no customer is sent to it.
-  if (!proEnabled() && !tdEnabled()) return Promise.resolve();
+  // Release 1.0.1 ships free: RevenueCat is still configured so existing subscribers keep their
+  // entitlement, identity sync and restore. Only selling stops (see sellingEnabled).
   if (!initialization) initialization = configurePurchases(userId).finally(() => { initialization = undefined; });
   return initialization;
 }
@@ -126,7 +127,7 @@ function handleCustomerInfoUpdate(info: CustomerInfo): Promise<void> {
  * Returns the "default" offering configured in RevenueCat.
  */
 export async function getOfferings(): Promise<PurchasesOffering | null> {
-  if (!isConfigured) return null;
+  if (!sellingEnabled() || !isConfigured) return null;
   try {
     const offerings = await Purchases.getOfferings();
     return offerings.current;
@@ -159,6 +160,7 @@ export async function syncProStatus(): Promise<void> {
 export async function purchasePackage(
   pkg: PurchasesPackage
 ): Promise<boolean> {
+  if (!sellingEnabled()) return false;
   if (!isConfigured) {
     console.warn("Purchases not configured — cannot purchase");
     return false;

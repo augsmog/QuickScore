@@ -11,7 +11,7 @@ import {
   Pressable,
   Alert,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { contestBackHref } from "../../../src/ui/contest-back";
 import { Plus, X, Users, Shuffle, Copy, ChevronRight } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
@@ -43,8 +43,9 @@ export default function TournamentRoundsScreen() {
     return null;
   }
 
-  // Convert to tournament if not already
+  // Convert to tournament if not already (only where tournament controls are available)
   if (!contest.isTournament) {
+    if (!tournamentControlsEnabled(tier)) return <Redirect href={`/contest/${id}`} />;
     // Initialize first round with current groups
     const firstRound = {
       id: generateId(),

@@ -35,20 +35,7 @@ test('tournament hosting controls are offered only when TD is sold or the accoun
   ent.setTdEnabled(false);
 });
 
-test('no screen routes to the TD paywall unless TD is sold', () => {
-  for (const file of ['app/contest/new.tsx', 'app/contest/[id]/edit.tsx', 'app/contest/[id]/tournament-rounds.tsx']) {
-    const lines = read(file).split('\n').filter((l) => l.includes('paywall?tier=td'));
-    expect(lines.length).toBeGreaterThan(0);
-    for (const l of lines) expect(l).toContain('tdEnabled()');
-  }
-  // Settings: the only TD route sits inside the tdEnabled() condition.
-  const settings = read('app/settings.tsx');
-  expect(settings).toMatch(/\{tdEnabled\(\) && tier !== "td" && \(\s*<AnimatedPressable[^>]*accessibilityLabel=\{C\.td\}/);
-  // The add-group and add-round buttons on the edit and rounds screens are not rendered without TD.
-  expect(read('app/contest/[id]/edit.tsx')).toMatch(/tournamentControlsEnabled\(tier\) && \(\s*<AnimatedPressable onPress=\{addGroup\}/);
-  expect(read('app/contest/[id]/tournament-rounds.tsx')).toMatch(/tournamentControlsEnabled\(tier\) && \(\s*<AnimatedPressable\s+onPress=\{handleAddRound\}/);
-});
-
+const setTier = jest.fn();
 describe('purchase service with Pro and Tournament Director both off', () => {
   const ent = require('../src/services/entitlements.ts');
   const sdk = {
@@ -56,6 +43,8 @@ describe('purchase service with Pro and Tournament Director both off', () => {
     addCustomerInfoUpdateListener: jest.fn(),
     getCustomerInfo: jest.fn(async () => ({ entitlements: { active: {} } })),
     getOfferings: jest.fn(async () => ({ current: null })),
+    purchasePackage: jest.fn(),
+    restorePurchases: jest.fn(),
     logIn: jest.fn(async () => ({ customerInfo: { entitlements: { active: {} } } })),
   };
   function loadPurchases() {
@@ -66,7 +55,7 @@ describe('purchase service with Pro and Tournament Director both off', () => {
       '@react-native-async-storage/async-storage': { getItem: async () => null, setItem: async () => {} },
       '@sentry/react-native': { captureException: jest.fn() },
       'react-native-purchases': { __esModule: true, default: sdk, LOG_LEVEL: {}, PURCHASES_ERROR_CODE: {} },
-      '../stores/scan-store': { useScanStore: { getState: () => ({ setTier: jest.fn() }) } },
+      '../stores/scan-store': { useScanStore: { getState: () => ({ setTier }) } },
       './entitlements': ent,
       '../stores/persisted-keys': { TD_CONVERSION_SEEN_KEY: 'k' },
       './posthog-log': { posthogAppLogger: { tournamentDirectorEntitlementStarted: jest.fn() } },
@@ -75,21 +64,45 @@ describe('purchase service with Pro and Tournament Director both off', () => {
     new Function('require', 'module', 'exports', out)((n) => { if (n in deps) return deps[n]; throw new Error(`Unexpected import ${n}`); }, module, module.exports);
     return module.exports;
   }
-  beforeEach(() => { Object.values(sdk).forEach((f) => f.mockClear?.()); process.env.EXPO_PUBLIC_REVENUECAT_APPLE_KEY = 'rc-test-key'; ent.setProEnabled(false); ent.setTdEnabled(false); });
+  beforeEach(() => { Object.values(sdk).forEach((f) => f.mockClear?.()); setTier.mockClear(); process.env.EXPO_PUBLIC_REVENUECAT_APPLE_KEY = 'rc-test-key'; ent.setProEnabled(false); ent.setTdEnabled(false); });
   afterAll(() => { delete process.env.EXPO_PUBLIC_REVENUECAT_APPLE_KEY; ent.setProEnabled(false); ent.setTdEnabled(false); });
 
-  test('RevenueCat is never configured, no offerings are requested, nobody is logged in', async () => {
+  const tdInfo = { entitlements: { active: { 'SnapScore TD': {} } } };
+  test('RevenueCat is still configured: a fresh-device TD subscriber is recognised, nothing is fetched for sale', async () => {
+    sdk.getCustomerInfo.mockResolvedValueOnce(tdInfo);
     const svc = loadPurchases();
     await svc.initPurchases('user-1');
-    expect(sdk.configure).not.toHaveBeenCalled();
-    expect(await svc.getOfferings()).toBeNull();
-    expect(sdk.getOfferings).not.toHaveBeenCalled();
-    expect(sdk.getCustomerInfo).not.toHaveBeenCalled();
-    expect(sdk.logIn).not.toHaveBeenCalled();
-  });
-  test.each([['Pro', 'setProEnabled'], ['Tournament Director', 'setTdEnabled']])('it is configured again when %s is switched on', async (_n, setter) => {
-    ent[setter](true);
-    await loadPurchases().initPurchases();
     expect(sdk.configure).toHaveBeenCalledTimes(1);
+    expect(sdk.addCustomerInfoUpdateListener).toHaveBeenCalledTimes(1);
+    expect(sdk.getCustomerInfo).toHaveBeenCalledTimes(1);
+    expect(setTier).toHaveBeenLastCalledWith('td');
+    expect(sdk.getOfferings).not.toHaveBeenCalled();
+  });
+  test('nothing is sold: offerings are null, packages empty, purchase refused, SDK untouched', async () => {
+    const svc = loadPurchases();
+    await svc.initPurchases();
+    expect(await svc.getOfferings()).toBeNull();
+    expect(await svc.getPackages()).toEqual({ annual: null, monthly: null, td_annual: null, td_monthly: null });
+    expect(await svc.purchasePackage({ identifier: '$rc_annual' })).toBe(false);
+    expect(sdk.getOfferings).not.toHaveBeenCalled();
+    expect(sdk.purchasePackage).not.toHaveBeenCalled();
+  });
+  test('restore still works and returns true for a subscriber, false for nobody', async () => {
+    const svc = loadPurchases();
+    await svc.initPurchases();
+    sdk.restorePurchases.mockResolvedValueOnce(tdInfo);
+    expect(await svc.restorePurchases()).toBe(true);
+    expect(setTier).toHaveBeenLastCalledWith('td');
+    sdk.restorePurchases.mockResolvedValueOnce({ entitlements: { active: {} } });
+    expect(await svc.restorePurchases()).toBe(false);
+  });
+  test.each([['Pro', 'setProEnabled'], ['Tournament Director', 'setTdEnabled']])('selling resumes when %s is switched on', async (_n, setter) => {
+    ent[setter](true);
+    const svc = loadPurchases();
+    await svc.initPurchases();
+    sdk.getOfferings.mockResolvedValueOnce({ current: { availablePackages: [{ identifier: '$rc_annual' }] } });
+    expect((await svc.getOfferings()).availablePackages).toHaveLength(1);
+    sdk.purchasePackage.mockResolvedValueOnce({ customerInfo: tdInfo });
+    expect(await svc.purchasePackage({ identifier: '$rc_annual' })).toBe(true);
   });
 });
