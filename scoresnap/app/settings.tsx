@@ -56,7 +56,7 @@ import {
 import { useAuthStore } from "../src/stores/auth-store";
 import { restorePurchases } from "../src/services/purchases";
 import { useScanStore } from "../src/stores/scan-store";
-import { proEnabled } from "../src/services/entitlements";
+import { proEnabled, tdEnabled } from "../src/services/entitlements";
 import { openSupport } from "../src/config/support-links";
 import { PAYWALL_COPY as C } from "../src/ui/paywall-copy";
 import { SUPPORT_BASE_URL } from "../src/config/support";
@@ -792,8 +792,9 @@ export default function SettingsScreen() {
             TD paywall outside the contest-edit flow (owner smoke test, t1544u). Shown to every
             non-TD tier; TD subscribers manage it via "Manage plan" above. This does not reintroduce
             a dormant-Pro surface (AUG-1263): it targets the TD paywall, where the Pro row stays
-            hidden while pro_enabled is off. */}
-        {tier !== "td" && (
+            hidden while pro_enabled is off. This release ships free (AUG-1601): the row is shown
+            only when td_enabled is on, so the default build has no Tournament Director entry. */}
+        {tdEnabled() && tier !== "td" && (
           <AnimatedPressable accessibilityRole="button" accessibilityLabel={C.td} accessibilityHint={C.tdBodyNoPro} onPress={() => router.push("/paywall?tier=td")}
             style={{ minHeight: 44, ...SETTINGS_ROW_SURFACE, borderRadius: RADII.lg, paddingVertical: 10, paddingHorizontal: 16, flexDirection: "row", alignItems: "center", gap: 12 }}>
             <Trophy size={18} color={COLORS.primary} />

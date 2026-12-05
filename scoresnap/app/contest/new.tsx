@@ -37,7 +37,7 @@ import {
 } from "../../src/stores/contest-store";
 import { useAuthStore } from "../../src/stores/auth-store";
 import { useScanStore } from "../../src/stores/scan-store";
-import { canHostTournament } from "../../src/services/entitlements";
+import { canHostTournament, tdEnabled, tournamentControlsEnabled } from "../../src/services/entitlements";
 import CourseSearch from "../../src/ui/CourseSearch";
 import type { Course } from "../../src/engine/types";
 import type { TeeBox } from "../../src/services/course-api";
@@ -99,6 +99,9 @@ export default function NewContestScreen() {
   // (contest-store.ts injects useScanStore.getState().tier), so the wizard gate
   // agrees with the mutation boundary that would otherwise throw on save.
   const tier = useScanStore((s) => s.tier);
+  // Release 1.0.1 ships free (AUG-1601): the multi-day and extra-group controls are offered only when
+  // Tournament Director is sold or the account already has it; otherwise they are shown disabled.
+  const tdControls = tournamentControlsEnabled(tier);
   const compactViewport = isCompactViewport(Dimensions.get("window"));
 
   const [step, setStep] = useState(0);
@@ -355,7 +358,8 @@ export default function NewContestScreen() {
     // mirroring tournament-rounds.tsx:75 and edit.tsx:147. The wizard draft is preserved
     // across the paywall because we return without mutating any wizard state.
     if (!canHostTournament(contest, tier)) {
-      router.push("/paywall?tier=td");
+      if (tdEnabled()) router.push("/paywall?tier=td");
+      else showAlert("Review contest setup", "This version scores one group and one round per contest.");
       return;
     }
 
@@ -539,7 +543,8 @@ export default function NewContestScreen() {
                   testID="tournament-toggle"
                   accessibilityLabel="Multi-Day Tournament"
                   style={switchWebTarget}
-                  value={isTournament}
+                  disabled={!tdControls}
+                  value={isTournament && tdControls}
                   onValueChange={(val) => {
                     setIsTournament(val);
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -987,11 +992,14 @@ export default function NewContestScreen() {
                 </Text>
                 <AnimatedPressable
                   testID="add-group" accessibilityLabel="Add group"
+                  accessibilityState={{ disabled: !tdControls }}
                   onPress={() => {
+                    if (!tdControls) return;
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     setNumGroups(numGroups + 1);
                   }}
                   style={{
+                    opacity: tdControls ? 1 : 0.4,
                     width: SETUP_MIN_TARGET,
                     height: SETUP_MIN_TARGET,
                     borderRadius: RADII.md,

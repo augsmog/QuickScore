@@ -56,6 +56,7 @@
         "EXPO_PUBLIC_FEATURE_CROSS_DEVICE_SHARING": "true",
         "EXPO_PUBLIC_FEATURE_ACCOUNT_HANDOFF": "false",
         "EXPO_PUBLIC_PRO_ENABLED": "false",
+        "EXPO_PUBLIC_TD_ENABLED": "false",
         "EXPO_PUBLIC_FEATURE_LEAGUES": "false",
         "EXPO_PUBLIC_FEATURE_NATIVE_LINKS": "false",
         "EXPO_PUBLIC_WEB_URL": "https://snapscore.autumn8.me"
@@ -70,6 +71,7 @@
         "EXPO_PUBLIC_FEATURE_CROSS_DEVICE_SHARING": "true",
         "EXPO_PUBLIC_FEATURE_ACCOUNT_HANDOFF": "false",
         "EXPO_PUBLIC_PRO_ENABLED": "false",
+        "EXPO_PUBLIC_TD_ENABLED": "false",
         "EXPO_PUBLIC_FEATURE_LEAGUES": "false",
         "EXPO_PUBLIC_FEATURE_NATIVE_LINKS": "false",
         "EXPO_PUBLIC_WEB_URL": "https://snapscore.autumn8.me"

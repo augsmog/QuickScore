@@ -24,7 +24,7 @@ import Purchases, {
 import { useScanStore } from "../stores/scan-store";
 
 // Entitlement ID configured in RevenueCat dashboard
-import { tierFromCustomerInfo } from "./entitlements";
+import { tierFromCustomerInfo, proEnabled, tdEnabled } from "./entitlements";
 import { TD_CONVERSION_SEEN_KEY } from "../stores/persisted-keys";
 import { posthogAppLogger } from "./posthog-log";
 import { tdConversionEvent } from "./td-conversion";
@@ -55,6 +55,9 @@ function isNativeModuleAvailable(): boolean {
  */
 let initialization: Promise<void> | undefined;
 export function initPurchases(userId?: string): Promise<void> {
+  // Release 1.0.1 ships free: with Pro and Tournament Director both off there is nothing to sell, so
+  // RevenueCat is never configured, no offerings are requested and no customer is sent to it.
+  if (!proEnabled() && !tdEnabled()) return Promise.resolve();
   if (!initialization) initialization = configurePurchases(userId).finally(() => { initialization = undefined; });
   return initialization;
 }

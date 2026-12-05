@@ -1,7 +1,7 @@
 import { showAlert } from "@/services/platform-alert";
 import { SafeScreen } from "../../../src/ui/SafeScreen";
 import { useScanStore } from "../../../src/stores/scan-store";
-import { canUseGame, canHostTournament } from "../../../src/services/entitlements";
+import { canUseGame, canHostTournament, tdEnabled, tournamentControlsEnabled } from "../../../src/services/entitlements";
 import { useState } from "react";
 import {
   View,
@@ -72,7 +72,7 @@ export default function TournamentRoundsScreen() {
   const allPlayers = contest.groups.flatMap((g) => g.players);
 
   const handleAddRound = () => {
-    if (!canHostTournament({...contest, numRounds: rounds.length + 1}, tier)) { router.push("/paywall?tier=td"); return; }
+    if (!canHostTournament({...contest, numRounds: rounds.length + 1}, tier)) { if (tdEnabled()) router.push("/paywall?tier=td"); return; }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const roundNumber = rounds.length + 1;
     addRound(id!, `Round ${roundNumber}`);
@@ -358,31 +358,33 @@ export default function TournamentRoundsScreen() {
             </AnimatedPressable>
           ))}
 
-          <AnimatedPressable
-            onPress={handleAddRound}
-            style={{
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-              borderRadius: RADII.md,
-              backgroundColor: COLORS.accentGlow,
-              borderColor: COLORS.accent + "44",
-              borderWidth: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <Plus size={16} color={COLORS.accent} />
-            <Text
+          {tournamentControlsEnabled(tier) && (
+            <AnimatedPressable
+              onPress={handleAddRound}
               style={{
-                color: COLORS.accent,
-                fontSize: 14,
-                fontWeight: "600",
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: RADII.md,
+                backgroundColor: COLORS.accentGlow,
+                borderColor: COLORS.accent + "44",
+                borderWidth: 1,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
               }}
             >
-              Add Round
-            </Text>
-          </AnimatedPressable>
+              <Plus size={16} color={COLORS.accent} />
+              <Text
+                style={{
+                  color: COLORS.accent,
+                  fontSize: 14,
+                  fontWeight: "600",
+                }}
+              >
+                Add Round
+              </Text>
+            </AnimatedPressable>
+          )}
         </View>
 
         {/* Actions */}

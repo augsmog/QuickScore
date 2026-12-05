@@ -37,7 +37,7 @@ function scanStore(saved) {
   }).useScanStore;
 }
 
-function settingsScreen(store, proEnabled = true) {
+function settingsScreen(store, proEnabled = true, tdOn = true) {
   const push = jest.fn(), back = jest.fn(), restore = jest.fn(async () => true);
   const states = [];
   let cursor = 0;
@@ -65,7 +65,7 @@ function settingsScreen(store, proEnabled = true) {
     '../src/ui/AnimatedPressable': { AnimatedPressable: 'Pressable' },
     '../src/ui/theme': load('src/ui/theme.ts'),
     '../src/ui/paywall-copy': { PAYWALL_COPY: C },
-    '../src/services/entitlements': { proEnabled: () => proEnabled },
+    '../src/services/entitlements': { proEnabled: () => proEnabled, tdEnabled: () => tdOn },
     '../src/stores/scan-store': { useScanStore: selector => selector(store.getState()) },
     '../src/stores/settings-store': { useSettingsStore: () => ({ scoreFormat: 'gross', defaultTee: 'white' }) },
     '../src/stores/auth-store': { useAuthStore: () => ({ user: null, isAnonymous: true }) },
@@ -128,4 +128,24 @@ test('pro dormant: free tier keeps no-Pro-surface, TD entry is the only subscrip
   expect(tdRow(tree)).toBeDefined();       // but the live TD IAP is discoverable
   // Restore purchases remains available to everyone.
   expect(nodes(tree).find(n => n.props?.accessibilityLabel === 'Restore purchases')).toBeDefined();
+});
+
+// AUG-1601 release decision (5 Dec 2026): 1.0.1 ships free with Pro and Tournament Director off.
+// With td_enabled off there is no Tournament Director row for anyone who is not a TD subscriber,
+// so there is no route to the TD paywall from Settings.
+describe('td_enabled=false (the release default)', () => {
+  test.each(['free', 'pro'])('%s sees no Tournament Director row and no paywall route', tier => {
+    const store = scanStore();
+    store.getState().setTier(tier);
+    const screen = settingsScreen(store, false, false);
+    const tree = screen.render();
+    expect(tdRow(tree)).toBeUndefined();
+    expect(nodes(tree).filter(n => n.type === 'Pressable' && n.props.onPress).every(n => !String(text(n)).includes(C.td))).toBe(true);
+  });
+  test('an existing TD subscriber still manages the plan', () => {
+    const store = scanStore();
+    store.getState().setTier('td');
+    const screen = settingsScreen(store, false, false);
+    expect(planRow(screen.render())).toBeDefined();
+  });
 });

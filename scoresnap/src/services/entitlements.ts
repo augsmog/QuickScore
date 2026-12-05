@@ -22,6 +22,18 @@ let proMembershipEnabled = false;
 export const setProEnabled = (value: boolean): void => { proMembershipEnabled = value; };
 export const proEnabled = (): boolean => proMembershipEnabled;
 /**
+ * Tournament Director switch (AUG-1601 release decision, 5 Dec 2026: 1.0.1 ships free, Pro and
+ * Tournament Director both off). Same shape as the Pro seam above, default OFF, set once at startup
+ * from EXPO_PUBLIC_TD_ENABLED in src/config/td-membership.ts. Off means: no Tournament Director
+ * paywall route or row, no purchase service started (see purchases.ts), and the multi-group and
+ * multi-round hosting controls are not offered to anyone who is not already a TD subscriber.
+ */
+let tdMembershipEnabled = false;
+export const setTdEnabled = (value: boolean): void => { tdMembershipEnabled = value; };
+export const tdEnabled = (): boolean => tdMembershipEnabled;
+/** Tournament hosting controls (extra groups, extra rounds, multi-day) are offered only when TD is sold or the user already has it. */
+export const tournamentControlsEnabled = (tier: Tier): boolean => tdMembershipEnabled || tier === 'td';
+/**
  * Effective entitlement a given subscription state grants right now. The single policy chokepoint:
  * every Pro gate helper below resolves through it, so there is no per-screen special case. When Pro
  * is dormant, free and Pro accounts resolve to 'pro' so Pro features are free while TD tournament

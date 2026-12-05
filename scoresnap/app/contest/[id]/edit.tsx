@@ -1,7 +1,7 @@
 import { showAlert } from "@/services/platform-alert";
 import { SafeScreen } from "../../../src/ui/SafeScreen";
 import { useScanStore } from "../../../src/stores/scan-store";
-import { canUseGame, canHostTournament } from "../../../src/services/entitlements";
+import { canUseGame, canHostTournament, tdEnabled, tournamentControlsEnabled } from "../../../src/services/entitlements";
 import { useState, useMemo } from "react";
 import {
   Alert,
@@ -116,7 +116,7 @@ export default function EditContestScreen() {
   };
 
   const addGroup = () => {
-    if (!canHostTournament({numGroups: groups.length + 1}, tier)) { router.push("/paywall?tier=td"); return; }
+    if (!canHostTournament({numGroups: groups.length + 1}, tier)) { if (tdEnabled()) router.push("/paywall?tier=td"); return; }
     const groupId = generateId();
     setGroups([...groups, {id: groupId, name: `Group ${groups.length + 1}`, players: []}]);
     setPlayers(prev => [...prev, ...[1,2].map(() => ({id: generateId(), name: "", handicap: "0", groupId}))]);
@@ -144,7 +144,7 @@ export default function EditContestScreen() {
         }),
     }));
 
-    if (groups.length > contest.groups.length && !canHostTournament({...contest, groups: updatedGroups}, tier)) { router.push("/paywall?tier=td"); return; }
+    if (groups.length > contest.groups.length && !canHostTournament({...contest, groups: updatedGroups}, tier)) { if (tdEnabled()) router.push("/paywall?tier=td"); return; }
     if (enabledGames.some(g => !contest.games.includes(g) && !canUseGame(g, tier))) { router.push("/paywall"); return; }
     try { updateContest(id!, {
       groups: updatedGroups,
@@ -335,9 +335,11 @@ export default function EditContestScreen() {
             </Text>
           </AnimatedPressable>
 
-          <AnimatedPressable onPress={addGroup} style={{paddingVertical:12}}>
-            <Text style={{color:COLORS.accent}}>{tier !== "td" ? "🔒 " : ""}Add Group (Tournament Director)</Text>
-          </AnimatedPressable>
+          {tournamentControlsEnabled(tier) && (
+            <AnimatedPressable onPress={addGroup} style={{paddingVertical:12}}>
+              <Text style={{color:COLORS.accent}}>{tier !== "td" ? "🔒 " : ""}Add Group (Tournament Director)</Text>
+            </AnimatedPressable>
+          )}
           {/* ── Games Section ── */}
           <Text
             style={{

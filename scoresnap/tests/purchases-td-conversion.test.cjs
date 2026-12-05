@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const ts = require('typescript');
 const entitlements = require('../src/services/entitlements.ts');
+entitlements.setTdEnabled(true); // these tests are about a Tournament Director build; the default build starts no purchase service
 
 const storage = new Map();
 const seenKey = 'snapscore.td-conversion-seen.v1';

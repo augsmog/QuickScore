@@ -30,6 +30,7 @@ import { initPurchases } from "../src/services/purchases";
 // AUG-817: establish the reversible pro_enabled flag from its build-time source at startup,
 // before any gating runs. Default false keeps SnapScore Pro dormant / all features free.
 import "../src/config/pro-membership";
+import "../src/config/td-membership";
 import { flushQuickSettleCompletionOutbox } from "../src/services/quick-settle-completion-sync";
 import { COLORS, FONTS } from "../src/ui/theme";
 import "../global.css";
