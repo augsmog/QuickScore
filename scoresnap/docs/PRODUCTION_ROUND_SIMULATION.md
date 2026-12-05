@@ -24,6 +24,7 @@ Use a new empty output directory for each run. `CHROMIUM_PATH` selects an instal
 
 | Suite | Release evidence |
 | --- | --- |
+| Full checkout | TypeScript with `--noEmit`, the complete project Jest suite in one worker, and fail-closed distribution guard tests must pass before the simulated rounds start. These use stock project settings with their own fixtures. |
 | Four-player organizer round | A seeded 18-hole card, hole navigation, early end, relaunch, resume, historical correction and final card through real app controls. |
 | Short round and money | A deterministic nine-hole fixture, independent scores and game ledger, persistence through a fresh process and final settlement checks. |
 | Paper scorer | The organizer opens scan from the round, uses the real text fallback and parser for the paper card, maps duplicate names, and exercises the review, correction, conflict, stale-data and commit/retry paths. The physical-camera lane is checked separately. |

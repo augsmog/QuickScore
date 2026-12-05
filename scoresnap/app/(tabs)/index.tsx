@@ -1,6 +1,7 @@
 import { showAlert } from "@/services/platform-alert";
 import { SheetSurface, FullScreenSheet, SafeScreen } from "../../src/ui/SafeScreen";
 import { GAME_MODE_LIBRARY } from "../../src/engine/game-mode-library";
+import { gameRuleDescription } from "../../src/ui/copy";
 import { useScanStore } from "../../src/stores/scan-store";
 import { canUseGame, defaultRoundGames, showProBadge } from "../../src/services/entitlements";
 import { GAME_SHEET_STYLE } from "../../src/ui/gameSheetStyle";
@@ -268,7 +269,7 @@ export default function HomeScreen() {
             {GAME_MODE_LIBRARY.map(mode => {
               const content = <View style={{flex: 1}}>
                 <Text style={styles.modeName}>{mode.name}</Text>
-                <Text style={styles.modeDesc}>{mode.desc}</Text>
+                <Text style={styles.modeDesc}>{gameRuleDescription(mode)}</Text>
               </View>;
               const style = styles.mode;
               return mode.game ? (

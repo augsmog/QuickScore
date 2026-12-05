@@ -41,15 +41,19 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def clean_env():
-    # Don't inherit credentials, EXPO_PUBLIC_*, PGURL, psql commands, or another team's .env.
+def system_env():
+    # Do not propagate credentials, ambient EXPO_PUBLIC_*, PGURL, or a caller-supplied psql command.
     allowed = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "NODE_EXTRA_CA_CERTS",
                "PLAYWRIGHT_BROWSERS_PATH", "CHROMIUM_PATH", "PGBIN", "DOCKER_HOST", "XDG_RUNTIME_DIR")
-    env = {key: os.environ[key] for key in allowed if key in os.environ}
+    return {**{key: os.environ[key] for key in allowed if key in os.environ},
+            "CI": "1", "EXPO_NO_DOTENV": "1", "EXPO_NO_TELEMETRY": "1"}
+
+
+def clean_env():
+    env = system_env()
     flags = json.loads((APP / "eas.json").read_text())["build"]["production"]["env"]
     env.update(flags)
-    env.update(CI="1", EXPO_NO_DOTENV="1", EXPO_NO_TELEMETRY="1", NODE_ENV="production",
-               RELEASE_ROUND_SIM="1", SENTRY_DISABLE_AUTO_UPLOAD="true")
+    env.update(NODE_ENV="production", RELEASE_ROUND_SIM="1", SENTRY_DISABLE_AUTO_UPLOAD="true")
     if env.get("CHROMIUM_PATH"):
         env["PW_CHROMIUM"] = env["CHROMIUM_PATH"]
     return env, flags
@@ -121,13 +125,32 @@ def main():
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=APP, text=True).strip()
     dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=APP, text=True).strip())
     result = {"revision": sha, "workingTreeDirty": dirty, "started": now(), "status": "failed",
-              "profile": "production", "publicFlags": flags, "suites": [], "exports": {},
+              "profile": "production", "publicFlags": flags, "projectChecks": [], "suites": [], "exports": {},
               "organizerAuth": "Persisted synthetic session. Optional remote Supabase credentials omitted."}
     try:
         if os.getenv("GITHUB_ACTIONS") == "true" and (dirty or sha != os.environ["GITHUB_SHA"]):
             raise RuntimeError("CI must verify a clean checkout of the triggering commit")
         with tempfile.TemporaryDirectory(prefix="snapscore-release-") as scratch:
             work = Path(scratch)
+            # These are the normal project checks, with their own fixtures and no release feature overrides.
+            test_env = {**system_env(), "JEST_CACHE_DIR": str(work / "jest-cache")}
+            for name, command in [
+                ("typecheck", [str(APP / "node_modules/.bin/tsc"), "--noEmit"]),
+                ("jest", [str(APP / "node_modules/.bin/jest"), "--runInBand"]),
+                ("distribution-guard", ["node", "--test", "scripts/release/distribute.test.cjs"]),
+            ]:
+                check = {"name": name, "status": "failed", "started": now()}
+                result["projectChecks"].append(check)
+                try:
+                    run_logged(command, test_env, output / f"{name}.log", 900)
+                    check["status"] = "pass"
+                except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                    check["error"] = str(error)
+                    print(error, file=sys.stderr, flush=True)
+                finally:
+                    check["finished"] = now()
+            if any(check["status"] != "pass" for check in result["projectChecks"]):
+                raise RuntimeError("Project checks failed; see typecheck.log, jest.log and distribution-guard.log")
             host, guest, ios = [work / name for name in ("organizer", "guest", "ios")]
             backend = {"EXPO_PUBLIC_SUPABASE_URL": "http://127.0.0.1:54399",
                        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "local-stand-in",
@@ -173,6 +196,12 @@ def main():
                         row["finished"] = now()
             if any(row["status"] != "pass" for row in result["suites"]):
                 raise RuntimeError("One or more release simulations failed")
+            final_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=APP, text=True).strip()
+            final_dirty = bool(subprocess.check_output(["git", "status", "--porcelain"], cwd=APP).strip())
+            result["finalRevision"] = final_sha
+            result["finalWorkingTreeDirty"] = final_dirty
+            if final_sha != sha or (not dirty and final_dirty):
+                raise RuntimeError("Checkout changed while the release simulation was running")
             result["status"] = "pass"
     except Exception as error:
         result["error"] = str(error)

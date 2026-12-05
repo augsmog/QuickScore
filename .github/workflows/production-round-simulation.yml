@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -27,9 +28,6 @@ jobs:
           cache-dependency-path: scoresnap/package-lock.json
       - run: npm ci
         working-directory: scoresnap
-      - name: Verify fail-closed distribution guard
-        working-directory: scoresnap
-        run: node --test scripts/release/distribute.test.cjs
       - uses: ./.github/actions/playwright-chromium
       - name: Simulate solo and shared rounds using production settings
         working-directory: scoresnap

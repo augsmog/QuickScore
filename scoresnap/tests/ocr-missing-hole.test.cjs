@@ -202,7 +202,7 @@ for (const partial of [false,true]) test(`real two-group smoke imports and keeps
  const scores=[[5,6,4,3,5,4,4,6,5,4,5,3,6,4,5,3,5,4],... [4,5,6].map(n=>Array(18).fill(n))];
  if(partial) scores.forEach(row=>row.fill(0,9));
  const targets=names.map((name,i)=>({id:String(i),name,handicap:[18,0,9,0][i],scores:Array(18).fill(0)}));
- const contest={id:'smoke',course:{holes:Array.from({length:18},(_,i)=>({num:i+1,par:4}))},groups:[{id:'g',name:'Group 1',players:targets.slice(0,2)},{id:'other',name:'Group 2',players:targets.slice(2)}]};
+ const contest={id:'smoke',status:'active',course:{holes:Array.from({length:18},(_,i)=>({num:i+1,par:4}))},groups:[{id:'g',name:'Group 1',players:targets.slice(0,2)},{id:'other',name:'Group 2',players:targets.slice(2)}]};
  store.setState({contests:[contest]});
  const url=new URL('http://localhost/scan/review?contestId=smoke&scanData='+encodeURIComponent(JSON.stringify(names.map((name,i)=>({...raw(scores[i]),source:partial?'paste':'ocr',name,matchedPlayerId:null})))));
  const replace=jest.fn();
@@ -217,7 +217,7 @@ for (const partial of [false,true]) test(`real two-group smoke imports and keeps
  'expo-haptics':{notificationAsync:()=>{},NotificationFeedbackType:{Success:'success'}},'../../src/services/quick-settle-completion-sync':{enqueueQuickSettleCompletion:()=>Promise.resolve(true)},'../../src/stores/auth-store':{useAuthStore:{getState:()=>({session:null,isAnonymous:false})}},'expo-crypto':{randomUUID:()=> '22222222-2222-4222-8222-222222222222'},
 
  '../../src/ui/theme':load('src/ui/theme.ts'),
- '../../src/stores/contest-store':{useContestStore:select=>select(store.getState())},
+ '../../src/stores/contest-store':{useContestStore:Object.assign(select=>select(store.getState()),{getState:store.getState})},
  '../../src/services/ocr-review':review,'../../src/ui/animations/ConfettiOverlay':{ConfettiOverlay:'Confetti'},
  '../../src/config/posthog':{posthog:null},'../../src/services/posthog-log':{posthogAppLogger:{scorecardScoresCommitted(){}}},
  }).default;

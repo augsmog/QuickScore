@@ -44,6 +44,7 @@ import { canHostTournament, tdEnabled, tournamentControlsEnabled } from "../../s
 import CourseSearch from "../../src/ui/CourseSearch";
 import type { Course } from "../../src/engine/types";
 import type { TeeBox } from "../../src/services/course-api";
+import { gameRuleDescription } from "../../src/ui/copy";
 import {
   ALL_GAMES,
   isGameImplemented,
@@ -1118,7 +1119,7 @@ export default function NewContestScreen() {
                               lineHeight: 19,
                             }}
                           >
-                            {variation.desc}
+                            {gameRuleDescription(variation)}
                           </Text>
                         </View>
                       )}
