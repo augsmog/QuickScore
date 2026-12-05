@@ -51,10 +51,12 @@ export function validateHostContest(contest:Contest,tier:Tier) {
   }
  }
 }
+/** True once any score or scoped auxiliary entry exists: the point after which structure and money are locked. */
+export function playHasStarted(contest:Contest):boolean{return (contest.rounds??[{groups:contest.groups}]).some(r=>r.groups.some(g=>g.players.some(p=>p.scores.some(n=>n>0)))) || !!contest.auxiliaryByScope;}
 export function validateContestChange(before:Contest,after:Contest) {
  const moneyKeys=['gameConfig','games','betUnit','teams','hasTeams','teamAName','teamBName','auxiliaryData','auxiliaryByScope'] as const;
  const changed=moneyKeys.some(k=>JSON.stringify(before[k])!==JSON.stringify(after[k]));
- const started=(before.rounds??[{groups:before.groups}]).some(r=>r.groups.some(g=>g.players.some(p=>p.scores.some(n=>n>0)))) || !!before.auxiliaryByScope;
+ const started=playHasStarted(before);
  const structuralChanged=['course','groups','rounds'].some(k=>JSON.stringify(before[k as keyof Contest])!==JSON.stringify(after[k as keyof Contest]));
  if(structuralChanged && started)throw new Error('Roster, course and imported scores must use their dedicated validated actions after play starts');
  if(changed && (started || before.status==='completed' || before.gameConfig?.rulesVersion!==after.gameConfig?.rulesVersion)) throw new Error('Rules and money are locked after play starts. Create a separate contest to adopt changed rules. Legacy outcomes are preserved.');

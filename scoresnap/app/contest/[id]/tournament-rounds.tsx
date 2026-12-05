@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { contestBackHref } from "../../../src/ui/contest-back";
+import { playHasStarted } from "../../../src/engine/contest-validation";
 import { Plus, X, Users, Shuffle, Copy, ChevronRight } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, RADII, FONTS } from "../../../src/ui/theme";
@@ -46,26 +47,62 @@ export default function TournamentRoundsScreen() {
   // Convert to tournament if not already (only where tournament controls are available)
   if (!contest.isTournament) {
     if (!tournamentControlsEnabled(tier)) return <Redirect href={`/contest/${id}`} />;
-    // Initialize first round with current groups
-    const firstRound = {
-      id: generateId(),
-      number: 1,
-      name: "Round 1",
-      date: new Date().toISOString().split("T")[0],
-      groups: contest.groups.map((g) => ({
-        ...g,
-        players: g.players.map((p) => ({
-          ...p,
-          scores: new Array(contest.course.holes.length).fill(0),
+    // Rounds can only be added before any score exists; afterwards the contest's structure is locked.
+    if (playHasStarted(contest)) {
+      return (
+        <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg, padding: 24, justifyContent: "center" }}>
+          <Text testID="rounds-locked-message" style={{ color: COLORS.text, fontSize: 18, fontFamily: FONTS.semibold, textAlign: "center", marginBottom: 16 }}>
+            Rounds can't be added after scoring has started
+          </Text>
+          <AnimatedPressable
+            testID="rounds-locked-back"
+            accessibilityRole="button"
+            accessibilityLabel="Back to contest"
+            onPress={() => router.replace(contestBackHref(id!, from) as any)}
+            style={{ alignSelf: "center", paddingHorizontal: 24, paddingVertical: 14, borderRadius: RADII.md, backgroundColor: COLORS.accent, minHeight: 48, justifyContent: "center" }}
+          >
+            <Text style={{ color: COLORS.onPrimary, fontFamily: FONTS.semibold }}>Back to contest</Text>
+          </AnimatedPressable>
+        </SafeScreen>
+      );
+    }
+    // Conversion is an explicit choice, never a side effect of rendering.
+    const convertToTournament = () => {
+      // Initialize first round with current groups
+      const firstRound = {
+        id: generateId(),
+        number: 1,
+        name: "Round 1",
+        date: new Date().toISOString().split("T")[0],
+        groups: contest.groups.map((g) => ({
+          ...g,
+          players: g.players.map((p) => ({
+            ...p,
+            scores: new Array(contest.course.holes.length).fill(0),
+          })),
         })),
-      })),
+      };
+      updateContest(id!, { isTournament: true, rounds: [firstRound], currentRound: 1 });
     };
-    updateContest(id!, {
-      isTournament: true,
-      rounds: [firstRound],
-      currentRound: 1,
-    });
-    return null; // Will re-render with tournament data
+    return (
+      <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg, padding: 24, justifyContent: "center" }}>
+        <Text style={{ color: COLORS.text, fontSize: 18, fontFamily: FONTS.semibold, textAlign: "center", marginBottom: 8 }}>
+          Make this a multi-round tournament?
+        </Text>
+        <Text style={{ color: COLORS.textDim, textAlign: "center", marginBottom: 16 }}>
+          This contest scores one round. Converting it lets you add more rounds.
+        </Text>
+        <AnimatedPressable
+          testID="convert-to-tournament"
+          accessibilityRole="button"
+          accessibilityLabel="Convert to tournament"
+          onPress={convertToTournament}
+          style={{ alignSelf: "center", paddingHorizontal: 24, paddingVertical: 14, borderRadius: RADII.md, backgroundColor: COLORS.accent, minHeight: 48, justifyContent: "center" }}
+        >
+          <Text style={{ color: COLORS.onPrimary, fontFamily: FONTS.semibold }}>Convert to tournament</Text>
+        </AnimatedPressable>
+      </SafeScreen>
+    );
   }
 
   const rounds = contest.rounds || [];

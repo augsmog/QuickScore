@@ -56,7 +56,7 @@ function screenHarness(path,tier,contest=fixture(),td=true) {
  const jsx=(type,props)=>({type,props});const deps={react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':new Proxy({Platform:{OS:'ios'}},{get:(o,k)=>o[k]||k}),'expo-router':{Redirect:'Redirect',useFocusEffect:()=>{},useRouter:()=>({push,back:()=>{},replace:()=>{}}),useLocalSearchParams:()=>({id:'c'})},'react-native-safe-area-context':{SafeAreaView:'SafeAreaView'},'lucide-react-native':{},'expo-haptics':{impactAsync:()=>{},notificationAsync:()=>{},ImpactFeedbackStyle:{Light:1},NotificationFeedbackType:{Success:1}}};
  for(const depth of ['../..','../../..'])Object.assign(deps,{
   [depth+'/src/config/features']:{COURSE_SEARCH_ENABLED:false},[depth+'/src/config/auth']:{REAL_AUTH_CONFIGURED:false},[depth+'/src/stores/auth-store']:{useAuthStore:Object.assign(f=>f({user:null}),{getState:()=>({})})},[depth+'/src/ui/CourseSearch']:{__esModule:true,default:()=>null},
-  'expo-crypto':{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},[depth+'/src/stores/scan-store']:{useScanStore:f=>f({tier})},[depth+'/src/services/entitlements']:e,[depth+'/src/ui/theme']:theme,[depth+'/src/engine/types']:types,[depth+'/src/ui/AnimatedPressable']:{AnimatedPressable:'Pressable'},
+  'expo-crypto':{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},[depth+'/src/stores/scan-store']:{useScanStore:f=>f({tier})},[depth+'/src/services/entitlements']:e,[depth+'/src/ui/theme']:theme,[depth+'/src/engine/contest-validation']:{playHasStarted:c=>(c.rounds??[{groups:c.groups}]).some(r=>r.groups.some(g=>g.players.some(p=>p.scores.some(n=>n>0))))},[depth+'/src/engine/types']:types,[depth+'/src/ui/AnimatedPressable']:{AnimatedPressable:'Pressable'},
   [depth+'/src/stores/contest-store']:{useContestStore:f=>f({contests:[contest],updateContest:save,addContest:save,addRound:save}),defaultCourse:()=>({name:'Course',holes:Array.from({length:18},(_,i)=>({num:i+1,par:4,hcp:i+1}))}),generateId:()=>String(Math.random())},
  });
  const Screen=load(path,deps).default;
@@ -115,12 +115,11 @@ test('quick start and scan quick settle add only free games for a free user',()=
 });
 
 // AUG-1601 round 2: with Tournament Director off, the direct routes and existing multi-group contests behave.
-test('tournament-rounds route with TD off: no conversion for free/pro, redirect back; a TD account still converts',()=>{
+test('tournament-rounds route with TD off: free/pro are redirected and nothing is saved; a TD account no longer converts on render',()=>{
  const flat=()=>{const c=fixture();c.isTournament=false;c.rounds=undefined;c.currentRound=undefined;return c;};
  for(const tier of ['free','pro']){const h=screenHarness('app/contest/[id]/tournament-rounds.tsx',tier,flat(),false);const tree=h.render();
   expect(h.save).not.toHaveBeenCalled();expect(tree.type).toBe('Redirect');expect(tree.props.href).toBe('/contest/c');}
- const td=screenHarness('app/contest/[id]/tournament-rounds.tsx','td',flat(),false);td.render();expect(td.save).toHaveBeenCalledTimes(1);
- const on=screenHarness('app/contest/[id]/tournament-rounds.tsx','free',flat(),true);on.render();expect(on.save).toHaveBeenCalledTimes(1);
+ const td=screenHarness('app/contest/[id]/tournament-rounds.tsx','td',flat(),false);td.render();expect(td.save).not.toHaveBeenCalled();
 });
 test('edit screen with TD off: no Add Group for free/pro, an existing multi-group contest still edits, and a TD account keeps Add Group',()=>{
  const c=fixture();// two groups, tournament
