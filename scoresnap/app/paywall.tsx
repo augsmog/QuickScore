@@ -2,11 +2,11 @@ import { showAlert } from "@/services/platform-alert";
 import { SafeScreen } from "../src/ui/SafeScreen";
 import { useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable, Alert, Linking, Platform, StyleSheet } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Redirect, useRouter, useLocalSearchParams } from 'expo-router';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { getPackages, purchasePackage, restorePurchases, syncProStatus } from '../src/services/purchases';
 import { eligibleAnnualTrials, buildPaywallView, type PaywallSelection } from '../src/services/paywall-plans';
-import { proEnabled } from '../src/services/entitlements';
+import { proEnabled, tdEnabled } from '../src/services/entitlements';
 import { useScanStore } from '../src/stores/scan-store';
 import { PRIVACY_URL, TERMS_URL } from '../src/config/support';
 import { PAYWALL as P } from '../src/ui/paywall-tokens';
@@ -43,6 +43,9 @@ export default function PaywallScreen() {
     catch (e: unknown) { showAlert(C.subscription, e instanceof Error ? e.message || C.retry : C.retry); }
     finally { setBusy(false); }
   }
+  // This release sells nothing: with Pro and Tournament Director both off, a free account has no
+  // reason to be here (AUG-1601). Subscribers stay, to restore or manage what they already have.
+  if (!proEnabled() && !tdEnabled() && tier === 'free') return <Redirect href="/(tabs)" />;
   // Draw no text until Inter is in. Android measures a line with the fallback font and does not
   // measure again when Inter arrives, so text drawn early came out cut ("Fre", "$79.99/y…",
   // "Cancel anytim"). If the fonts fail to load the paywall is still drawn, in the fallback font.

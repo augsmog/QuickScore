@@ -23,6 +23,7 @@ env:
   # reproduce pre-flag (main) behavior. Shipped flag-off behavior (Pro dormant / features free) is
   # covered by the unit dual-run suite (tests/pro-enabled-flag.test.cjs) and device-evidence AUG-825.
   EXPO_PUBLIC_PRO_ENABLED: 'true'
+  EXPO_PUBLIC_TD_ENABLED: 'true' # AUG-1601: tournament journeys exercise the multi-group/multi-round controls, which are off by default
 jobs:
   build-standard:
     runs-on: ubuntu-latest
@@ -46,7 +47,7 @@ jobs:
       - name: Export Pro flag off and on with isolated Metro caches
         run: |
           mkdir -p "$RUNNER_TEMP/metro-cache-pro-off" "$RUNNER_TEMP/metro-cache-pro-on"
-          EXPO_PUBLIC_PRO_ENABLED=false EXPO_PUBLIC_OFFLINE_MODE=true TMPDIR="$RUNNER_TEMP/metro-cache-pro-off" \
+          EXPO_PUBLIC_TD_ENABLED=false EXPO_PUBLIC_PRO_ENABLED=false EXPO_PUBLIC_OFFLINE_MODE=true TMPDIR="$RUNNER_TEMP/metro-cache-pro-off" \
             npx expo export --platform web --output-dir dist-web-pro-off --clear
           EXPO_PUBLIC_PRO_ENABLED=true EXPO_PUBLIC_OFFLINE_MODE=true TMPDIR="$RUNNER_TEMP/metro-cache-pro-on" \
             npx expo export --platform web --output-dir dist-web-pro-on --clear

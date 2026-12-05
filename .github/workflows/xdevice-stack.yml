@@ -38,6 +38,7 @@ env:
   # pre-flag (main) behavior. Shipped flag-off behavior is covered by the unit dual-run suite and
   # device-evidence AUG-825.
   EXPO_PUBLIC_PRO_ENABLED: 'true'
+  EXPO_PUBLIC_TD_ENABLED: 'true' # AUG-1601: tournament journeys exercise the multi-group/multi-round controls, which are off by default
 jobs:
   xdevice-four-identities:
     runs-on: ubuntu-latest

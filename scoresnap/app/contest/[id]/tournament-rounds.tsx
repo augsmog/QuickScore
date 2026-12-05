@@ -1,7 +1,7 @@
 import { showAlert } from "@/services/platform-alert";
 import { SafeScreen } from "../../../src/ui/SafeScreen";
 import { useScanStore } from "../../../src/stores/scan-store";
-import { canUseGame, canHostTournament } from "../../../src/services/entitlements";
+import { canUseGame, canHostTournament, tdEnabled, tournamentControlsEnabled } from "../../../src/services/entitlements";
 import { useState } from "react";
 import {
   View,
@@ -11,8 +11,9 @@ import {
   Pressable,
   Alert,
 } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { contestBackHref } from "../../../src/ui/contest-back";
+import { playHasStarted } from "../../../src/engine/contest-validation";
 import { Plus, X, Users, Shuffle, Copy, ChevronRight } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { COLORS, RADII, FONTS } from "../../../src/ui/theme";
@@ -43,28 +44,65 @@ export default function TournamentRoundsScreen() {
     return null;
   }
 
-  // Convert to tournament if not already
+  // Convert to tournament if not already (only where tournament controls are available)
   if (!contest.isTournament) {
-    // Initialize first round with current groups
-    const firstRound = {
-      id: generateId(),
-      number: 1,
-      name: "Round 1",
-      date: new Date().toISOString().split("T")[0],
-      groups: contest.groups.map((g) => ({
-        ...g,
-        players: g.players.map((p) => ({
-          ...p,
-          scores: new Array(contest.course.holes.length).fill(0),
+    if (!tournamentControlsEnabled(tier)) return <Redirect href={`/contest/${id}`} />;
+    // Rounds can only be added before any score exists; afterwards the contest's structure is locked.
+    if (playHasStarted(contest)) {
+      return (
+        <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg, padding: 24, justifyContent: "center" }}>
+          <Text testID="rounds-locked-message" style={{ color: COLORS.text, fontSize: 18, fontFamily: FONTS.semibold, textAlign: "center", marginBottom: 16 }}>
+            Rounds can't be added after scoring has started
+          </Text>
+          <AnimatedPressable
+            testID="rounds-locked-back"
+            accessibilityRole="button"
+            accessibilityLabel="Back to contest"
+            onPress={() => router.replace(contestBackHref(id!, from) as any)}
+            style={{ alignSelf: "center", paddingHorizontal: 24, paddingVertical: 14, borderRadius: RADII.md, backgroundColor: COLORS.accent, minHeight: 48, justifyContent: "center" }}
+          >
+            <Text style={{ color: COLORS.onPrimary, fontFamily: FONTS.semibold }}>Back to contest</Text>
+          </AnimatedPressable>
+        </SafeScreen>
+      );
+    }
+    // Conversion is an explicit choice, never a side effect of rendering.
+    const convertToTournament = () => {
+      // Initialize first round with current groups
+      const firstRound = {
+        id: generateId(),
+        number: 1,
+        name: "Round 1",
+        date: new Date().toISOString().split("T")[0],
+        groups: contest.groups.map((g) => ({
+          ...g,
+          players: g.players.map((p) => ({
+            ...p,
+            scores: new Array(contest.course.holes.length).fill(0),
+          })),
         })),
-      })),
+      };
+      updateContest(id!, { isTournament: true, rounds: [firstRound], currentRound: 1 });
     };
-    updateContest(id!, {
-      isTournament: true,
-      rounds: [firstRound],
-      currentRound: 1,
-    });
-    return null; // Will re-render with tournament data
+    return (
+      <SafeScreen style={{ flex: 1, backgroundColor: COLORS.bg, padding: 24, justifyContent: "center" }}>
+        <Text style={{ color: COLORS.text, fontSize: 18, fontFamily: FONTS.semibold, textAlign: "center", marginBottom: 8 }}>
+          Make this a multi-round tournament?
+        </Text>
+        <Text style={{ color: COLORS.textDim, textAlign: "center", marginBottom: 16 }}>
+          This contest scores one round. Converting it lets you add more rounds.
+        </Text>
+        <AnimatedPressable
+          testID="convert-to-tournament"
+          accessibilityRole="button"
+          accessibilityLabel="Convert to tournament"
+          onPress={convertToTournament}
+          style={{ alignSelf: "center", paddingHorizontal: 24, paddingVertical: 14, borderRadius: RADII.md, backgroundColor: COLORS.accent, minHeight: 48, justifyContent: "center" }}
+        >
+          <Text style={{ color: COLORS.onPrimary, fontFamily: FONTS.semibold }}>Convert to tournament</Text>
+        </AnimatedPressable>
+      </SafeScreen>
+    );
   }
 
   const rounds = contest.rounds || [];
@@ -72,7 +110,7 @@ export default function TournamentRoundsScreen() {
   const allPlayers = contest.groups.flatMap((g) => g.players);
 
   const handleAddRound = () => {
-    if (!canHostTournament({...contest, numRounds: rounds.length + 1}, tier)) { router.push("/paywall?tier=td"); return; }
+    if (!canHostTournament({...contest, numRounds: rounds.length + 1}, tier)) { if (tdEnabled()) router.push("/paywall?tier=td"); return; }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const roundNumber = rounds.length + 1;
     addRound(id!, `Round ${roundNumber}`);
@@ -358,31 +396,33 @@ export default function TournamentRoundsScreen() {
             </AnimatedPressable>
           ))}
 
-          <AnimatedPressable
-            onPress={handleAddRound}
-            style={{
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-              borderRadius: RADII.md,
-              backgroundColor: COLORS.accentGlow,
-              borderColor: COLORS.accent + "44",
-              borderWidth: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <Plus size={16} color={COLORS.accent} />
-            <Text
+          {tournamentControlsEnabled(tier) && (
+            <AnimatedPressable
+              onPress={handleAddRound}
               style={{
-                color: COLORS.accent,
-                fontSize: 14,
-                fontWeight: "600",
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: RADII.md,
+                backgroundColor: COLORS.accentGlow,
+                borderColor: COLORS.accent + "44",
+                borderWidth: 1,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
               }}
             >
-              Add Round
-            </Text>
-          </AnimatedPressable>
+              <Plus size={16} color={COLORS.accent} />
+              <Text
+                style={{
+                  color: COLORS.accent,
+                  fontSize: 14,
+                  fontWeight: "600",
+                }}
+              >
+                Add Round
+              </Text>
+            </AnimatedPressable>
+          )}
         </View>
 
         {/* Actions */}

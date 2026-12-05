@@ -5,7 +5,7 @@ function load(p,deps={}) {const m={exports:{}};new Function('require','module','
 // shape gates). Pin the reversible pro_enabled flag ON (setProEnabled) on every freshly-loaded
 // entitlements module so it keeps passing when the shipped default is OFF; the flag-off direction
 // lives in tests/pro-enabled-flag.test.cjs. The same instance is passed to the scan-store below.
-const entitlement=()=>{const e=load('src/services/entitlements.ts');e.setProEnabled(true);return e;};
+const entitlement=()=>{const e=load('src/services/entitlements.ts');e.setProEnabled(true);e.setTdEnabled(true);return e;};
 test('1 TD implies Pro, active entitlements only',()=>{const e=entitlement();expect(e.tierFromCustomerInfo({entitlements:{active:{'SnapScore TD':{}}}})).toBe('td');expect(e.tierFromCustomerInfo({entitlements:{active:{'SnapScore Pro':{}}}})).toBe('pro');expect(e.tierFromCustomerInfo({entitlements:{active:{}}})).toBe('free');});
 test('2 exactly four free games; premium addition gates preserve saved scores',()=>{const e=entitlement();expect(e.FREE_GAMES).toEqual(['stroke_play','match_play','stableford','best_ball']);for(const id of e.FREE_GAMES)expect(e.canUseGame(id,'free')).toBe(true);expect(e.canUseGame('skins','free')).toBe(false);expect(e.canUseGame('skins','pro')).toBe(true);for(const p of ['app/contest/[id]/edit.tsx','app/(tabs)/index.tsx'])expect(read(p)).toContain('canUseGame');expect(read('app/contest/[id]/games.tsx')).toContain('Add a game');});
 test('3 settlement and stats gated',()=>{const e=entitlement();expect(e.canSeeSettlement('free')).toBe(false);expect(e.canSeeStats('td')).toBe(true);expect(read('app/statistics.tsx')).toContain('PaywallTeaser');expect(read('app/contest/[id]/settlement.tsx')).toMatch(/canSeeSettlement\(tier\)\)\s*return <SettlementScreenContent \/>/);});
@@ -49,14 +49,14 @@ test('OCR withdrawal while reading and exhausted allowance both block the edge c
  await expect(cloud.recognizeWithClaude('x')).rejects.toThrow(/consent/);expect(invoke).not.toHaveBeenCalled();
  consent=true;allowed=false;read.mockResolvedValue('photo');await expect(cloud.recognizeWithClaude('x')).rejects.toThrow(/limit/);expect(invoke).not.toHaveBeenCalled();
 });
-function screenHarness(path,tier,contest=fixture()) {
- const e=entitlement(),theme=load('src/ui/theme.ts'),types=load('src/engine/types.ts',{'../services/entitlements':e});
+function screenHarness(path,tier,contest=fixture(),td=true) {
+ const e=entitlement();e.setTdEnabled(td);const theme=load('src/ui/theme.ts'),types=load('src/engine/types.ts',{'../services/entitlements':e});
  const push=jest.fn(),save=jest.fn(),states=[],refs=[];let cursor=0,refCursor=0;
  const react={useState:init=>{const i=cursor++;if(!(i in states))states[i]=typeof init==='function'?init():init;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},useMemo:f=>f(),useEffect:()=>{},useCallback:f=>f,useRef:init=>{const i=refCursor++;return refs[i]??={current:init};}};
- const jsx=(type,props)=>({type,props});const deps={react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':new Proxy({Platform:{OS:'ios'}},{get:(o,k)=>o[k]||k}),'expo-router':{useFocusEffect:()=>{},useRouter:()=>({push,back:()=>{},replace:()=>{}}),useLocalSearchParams:()=>({id:'c'})},'react-native-safe-area-context':{SafeAreaView:'SafeAreaView'},'lucide-react-native':{},'expo-haptics':{impactAsync:()=>{},notificationAsync:()=>{},ImpactFeedbackStyle:{Light:1},NotificationFeedbackType:{Success:1}}};
+ const jsx=(type,props)=>({type,props});const deps={react,'react/jsx-runtime':{jsx,jsxs:jsx},'react-native':new Proxy({Platform:{OS:'ios'}},{get:(o,k)=>o[k]||k}),'expo-router':{Redirect:'Redirect',useFocusEffect:()=>{},useRouter:()=>({push,back:()=>{},replace:()=>{}}),useLocalSearchParams:()=>({id:'c'})},'react-native-safe-area-context':{SafeAreaView:'SafeAreaView'},'lucide-react-native':{},'expo-haptics':{impactAsync:()=>{},notificationAsync:()=>{},ImpactFeedbackStyle:{Light:1},NotificationFeedbackType:{Success:1}}};
  for(const depth of ['../..','../../..'])Object.assign(deps,{
   [depth+'/src/config/features']:{COURSE_SEARCH_ENABLED:false},[depth+'/src/config/auth']:{REAL_AUTH_CONFIGURED:false},[depth+'/src/stores/auth-store']:{useAuthStore:Object.assign(f=>f({user:null}),{getState:()=>({})})},[depth+'/src/ui/CourseSearch']:{__esModule:true,default:()=>null},
-  'expo-crypto':{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},[depth+'/src/stores/scan-store']:{useScanStore:f=>f({tier})},[depth+'/src/services/entitlements']:e,[depth+'/src/ui/theme']:theme,[depth+'/src/engine/types']:types,[depth+'/src/ui/AnimatedPressable']:{AnimatedPressable:'Pressable'},
+  'expo-crypto':{randomUUID:()=> '00000000-0000-4000-8000-000000000001'},[depth+'/src/stores/scan-store']:{useScanStore:f=>f({tier})},[depth+'/src/services/entitlements']:e,[depth+'/src/ui/theme']:theme,[depth+'/src/engine/contest-validation']:{playHasStarted:c=>(c.rounds??[{groups:c.groups}]).some(r=>r.groups.some(g=>g.players.some(p=>p.scores.some(n=>n>0))))},[depth+'/src/engine/types']:types,[depth+'/src/ui/AnimatedPressable']:{AnimatedPressable:'Pressable'},
   [depth+'/src/stores/contest-store']:{useContestStore:f=>f({contests:[contest],updateContest:save,addContest:save,addRound:save}),defaultCourse:()=>({name:'Course',holes:Array.from({length:18},(_,i)=>({num:i+1,par:4,hcp:i+1}))}),generateId:()=>String(Math.random())},
  });
  const Screen=load(path,deps).default;
@@ -112,4 +112,23 @@ test('free result sharing uses the selected tournament round scores',async()=>{
 test('quick start and scan quick settle add only free games for a free user',()=>{
  const e=entitlement();expect(e.defaultRoundGames('free')).toEqual(['stroke_play']);expect(e.defaultRoundGames('pro')).toEqual(['stroke_play','skins']);expect(e.defaultRoundGames('td')).toEqual(['stroke_play','skins']);
  for(const file of ['app/(tabs)/index.tsx','app/scan/review.tsx'])expect(read(file)).toContain('defaultRoundGames(');
+});
+
+// AUG-1601 round 2: with Tournament Director off, the direct routes and existing multi-group contests behave.
+test('tournament-rounds route with TD off: free/pro are redirected and nothing is saved; a TD account no longer converts on render',()=>{
+ const flat=()=>{const c=fixture();c.isTournament=false;c.rounds=undefined;c.currentRound=undefined;return c;};
+ for(const tier of ['free','pro']){const h=screenHarness('app/contest/[id]/tournament-rounds.tsx',tier,flat(),false);const tree=h.render();
+  expect(h.save).not.toHaveBeenCalled();expect(tree.type).toBe('Redirect');expect(tree.props.href).toBe('/contest/c');}
+ const td=screenHarness('app/contest/[id]/tournament-rounds.tsx','td',flat(),false);td.render();expect(td.save).not.toHaveBeenCalled();
+});
+test('edit screen with TD off: no Add Group for free/pro, an existing multi-group contest still edits, and a TD account keeps Add Group',()=>{
+ const c=fixture();// two groups, tournament
+ for(const tier of ['free','pro']){const h=screenHarness('app/contest/[id]/edit.tsx',tier,c,false);const t=h.render();expect(textOf(t)).not.toContain('Add Group');expect(h.push).not.toHaveBeenCalled();}
+ const td=screenHarness('app/contest/[id]/edit.tsx','td',c,false);expect(textOf(td.render())).toContain('Add Group');
+ const e=entitlement();e.setTdEnabled(false);expect(e.canHostTournament(c,'td')).toBe(true);
+});
+test('add round with TD off for a TD account still works and never routes to the paywall',()=>{
+ const td=screenHarness('app/contest/[id]/tournament-rounds.tsx','td',fixture(),false);button(td.render(),'Add Round').props.onPress();
+ expect(td.save).toHaveBeenCalledWith('c','Round 3');expect(td.push).not.toHaveBeenCalled();
+ const free=screenHarness('app/contest/[id]/tournament-rounds.tsx','free',fixture(),false);expect(textOf(free.render())).not.toContain('Add Round');
 });

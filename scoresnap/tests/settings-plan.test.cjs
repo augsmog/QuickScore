@@ -60,7 +60,7 @@ function settingsScreen(store, proEnabled = true) {
     '../src/ui/theme': load('src/ui/theme.ts'),
     '../src/ui/paywall-copy': { PAYWALL_COPY: C },
     // AUG-826: Manage plan row gates on proEnabled(); default ON preserves the existing assertions.
-    '../src/services/entitlements': { proEnabled: () => proEnabled },
+    '../src/services/entitlements': { proEnabled: () => proEnabled, tdEnabled: () => true },
     '../src/stores/scan-store': { useScanStore: selector => selector(store.getState()) },
     '../src/stores/settings-store': { useSettingsStore: () => ({ scoreFormat: 'gross', defaultTee: 'white' }) },
     '../src/stores/auth-store': { useAuthStore: () => ({ user: null, isAnonymous: true }) },

@@ -3,7 +3,7 @@ const loadTS = require('./helpers/load-ts.cjs');
 const {act} = require('react-test-renderer');
 const nodes = n => !n || typeof n !== 'object' ? [] : Array.isArray(n) ? n.flatMap(nodes) : [n, ...nodes(n.props?.children)];
 const text = n => typeof n === 'string' || typeof n === 'number' ? String(n) : Array.isArray(n) ? n.map(text).join('') : text(n?.props?.children ?? '');
-function harness(initialTier = 'free', {comingSoon = false, validate} = {}) {
+function harness(initialTier = 'free', {comingSoon = false, validate, td = true} = {}) {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const React = require('react'), {create} = require('react-test-renderer');
   let focus, tier = initialTier, id = 0, renderer;
@@ -38,6 +38,7 @@ function harness(initialTier = 'free', {comingSoon = false, validate} = {}) {
   }
   if (validate) mocks['../../src/engine/types'] = {...loadTS()('src/engine/types.ts'), validateVariationSetup: validate};
   const load = loadTS(mocks), Screen = load(process.env.AUG293_SCREEN_SOURCE || 'app/contest/new.tsx').default;
+  load('src/services/entitlements.ts').setTdEnabled(td); // Tournament Director sold (default build: off, see the td=false tests below)
   const render = () => renderer.toTree().rendered;
   act(() => { renderer = create(React.createElement(Screen)); });
   const find = pred => {const found = nodes(render()).filter(pred); expect(found).toHaveLength(1); return found[0].props;};
@@ -186,4 +187,29 @@ test('variation validation blocks both Continue and Start without losing setting
   validate.mockReturnValue('Invalid setup'); h.press('Start');
   expect(validate).toHaveBeenCalledTimes(3); expect(h.addContest).not.toHaveBeenCalled();
   expect(h.byId('contest-step-round-settings')).toBeDefined();
+});
+
+// AUG-1601 release decision (5 Dec 2026): 1.0.1 ships free with Tournament Director off. The
+// multi-day switch and the extra-group control are shown disabled, and if a stale draft still
+// carries a tournament, Start never routes to the TD paywall: it creates nothing and says why.
+describe('td_enabled=false (the release default)', () => {
+  test('the multi-day switch and the extra-group control are disabled for free and pro tiers', () => {
+    for (const tier of ['free', 'pro']) {
+      const h = harness(tier, {td: false});
+      expect(h.byId('tournament-toggle').disabled).toBe(true);
+      expect(h.byId('tournament-toggle').value).toBe(false);
+    }
+  });
+  test('a stale multi-day draft is stopped at Start with no paywall route and no contest', () => {
+    const h = harness('free', {td: false}); h.seed(4);
+    toStart(h);
+    h.press('Start');
+    expect(h.push).not.toHaveBeenCalledWith('/paywall?tier=td');
+    expect(h.push).not.toHaveBeenCalledWith('/paywall');
+    expect(h.addContest).not.toHaveBeenCalled();
+  });
+  test('an existing TD subscriber still sees the switch enabled', () => {
+    const h = harness('td', {td: false});
+    expect(h.byId('tournament-toggle').disabled).toBe(false);
+  });
 });
