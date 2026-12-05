@@ -4,8 +4,15 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { completedRounds } from './journeys/acceptance-common.mjs';
 import { containOffline } from './journeys/offline-containment.mjs';
+import { getSafeAreaProfile } from './safe-area-profiles.mjs';
 
-const base = process.env.BASE_URL || 'http://127.0.0.1:8157';
+const base = process.env.BASE_URL || 'http://127.0.0.1:8159';
+const noInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+const scenarios = [
+  { viewport: { width: 320, height: 568 }, insets: noInsets },
+  { viewport: { width: 390, height: 844 }, insets: { ...noInsets, top: 47, bottom: getSafeAreaProfile('iphone-15-pro').bottom } },
+  { viewport: { width: 667, height: 375 }, insets: { top: 0, right: 47, bottom: 21, left: 47 }, largeText: true },
+];
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const round = completedRounds()[0];
 Object.assign(round, {
@@ -13,7 +20,7 @@ Object.assign(round, {
 });
 round.groups[0].players.forEach(player => player.scores.fill(0, 3));
 
-async function openScorecard(viewport, owner) {
+async function openScorecard(viewport, owner, insets = noInsets) {
   const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
   await containOffline(context, base);
   await context.addInitScript(({ round, owner }) => {
@@ -36,6 +43,9 @@ async function openScorecard(viewport, owner) {
     };
   }, { round, owner });
   const page = await context.newPage();
+  // Set the browser's CSS env(safe-area-inset-*) values before either RN provider mounts.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   page.setDefaultTimeout(10000);
@@ -58,7 +68,7 @@ async function openSheet(page, opener) {
   return sheet;
 }
 
-async function checkGeometry(page, sheet, largeText) {
+async function checkGeometry(page, sheet, largeText, expectedInsets) {
   if (largeText) {
     // Browser-only simulation of enlarged text. Preserve the real component,
     // controls and layout, and scale only rendered plain-text leaf elements.
@@ -77,14 +87,23 @@ async function checkGeometry(page, sheet, largeText) {
   }
   const surface = await sheet.evaluate(el => {
     const r = el.getBoundingClientRect(), s = getComputedStyle(el);
-    return { left: r.left, right: r.right, bottom: r.bottom, top: r.top, width: innerWidth, height: innerHeight,
+    // Read the same hidden CSS measurement used by react-native-safe-area-context.
+    const probe = Array.from(document.body.children).find(node =>
+      node.style.position === 'fixed' && node.style.visibility === 'hidden' && node.style.transitionProperty === 'padding');
+    if (!probe) throw Error('Safe-area provider measurement is missing');
+    const css = getComputedStyle(probe);
+    const insets = { top: parseFloat(css.paddingTop), right: parseFloat(css.paddingRight),
+      bottom: parseFloat(css.paddingBottom), left: parseFloat(css.paddingLeft) };
+    return { insets, left: r.left, right: r.right, bottom: r.bottom, top: r.top, width: innerWidth, height: innerHeight,
       corners: [s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomLeftRadius, s.borderBottomRightRadius].map(parseFloat) };
   });
-  const { left, right, top, bottom, width, height, corners } = surface;
+  const { left, right, top, bottom, width, height, corners, insets } = surface;
+  assert.deepEqual(insets, expectedInsets, 'browser measured all requested safe-area edges');
   assert.deepEqual([left, right, bottom], [0, width, height], 'surface reaches both side edges and the viewport bottom');
   assert.ok(top >= 0 && top < bottom, 'surface stays within the viewport');
   assert.ok(corners[0] > 0 && corners[1] > 0 && corners[2] === 0 && corners[3] === 0, 'only the top corners are rounded');
   const bounds = [];
+  let endButtonBottomGap;
   for (const name of ['cancel', 'confirm']) {
     const button = sheet.getByTestId('end-round-' + name);
     if (largeText) await button.scrollIntoViewIfNeeded();
@@ -96,24 +115,30 @@ async function checkGeometry(page, sheet, largeText) {
     });
     assert.ok(target.width >= 44 && target.height >= 44, name + ' meets 44px touch dimensions');
     assert.ok(target.left > left && target.right < right && target.top >= top && target.bottom <= bottom + 1, name + ' is inside the sheet');
+    assert.ok(target.left >= insets.left && target.right <= width - insets.right, name + ' clears the side safe areas');
+    if (name === 'confirm') {
+      endButtonBottomGap = height - target.bottom;
+      assert.equal(endButtonBottomGap, 24 + insets.bottom, 'final button clears the viewport bottom by 24px plus the measured safe inset');
+    }
     if (width <= 390) {
       assert.deepEqual([target.left - left, right - target.right], [20, 20], name + ' keeps compact horizontal padding inside the surface');
     }
     assert.ok(target.reachable, name + ' is visible and hit-testable at center and four insets');
     bounds.push([Math.round(target.width),Math.round(target.height)]);
   }
-  console.log('PASS sheet geometry', { viewport: [width,height], largeText, surface: [left,top,right,bottom], corners, buttons: bounds });
+  console.log('PASS sheet geometry', { viewport: [width,height], largeText, surface: [left,top,right,bottom], insets, endButtonBottomGap, corners, buttons: bounds });
 }
 
 try {
-  for (const [width, height, largeText] of [[320,568,false],[390,844,false],[667,375,true]]) {
-    const { context, page, errors } = await openScorecard({ width, height }, true);
+  for (const { viewport, insets, largeText = false } of scenarios) {
+    const { width } = viewport;
+    const { context, page, errors } = await openScorecard(viewport, true, insets);
     try {
       const trigger = page.getByTestId('end-round').filter({visible:true});
       if (width === 390 && process.env.SCORECARD_SCREENSHOT) await page.screenshot({ path:process.env.SCORECARD_SCREENSHOT });
       const initial = await savedRound(page);
       const sheet = await openSheet(page, trigger);
-      await checkGeometry(page, sheet, largeText);
+      await checkGeometry(page, sheet, largeText, insets);
       if (width === 390 && process.env.SHEET_SCREENSHOT) await page.screenshot({ path:process.env.SHEET_SCREENSHOT });
       await sheet.getByTestId('end-round-cancel').click();
       await sheet.waitFor({state:'hidden'});

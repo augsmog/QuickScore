@@ -53,7 +53,7 @@ export function EndRoundAction({ contest, onEnded }: { contest: Contest; onEnded
       <FullScreenSheet transparent animationType="fade" visible onRequestClose={() => { if (!pending.current) setOpen(false); }}>
         <View style={styles.scrim}>
           <SheetSurface testID="end-round-sheet" accessibilityViewIsModal style={styles.sheet}>
-            <ScrollView bounces={false} style={styles.scroll} contentContainerStyle={styles.content}>
+            <ScrollView bounces={false} contentInsetAdjustmentBehavior="never" style={styles.scroll} contentContainerStyle={styles.content}>
               <Text accessibilityRole="header" style={styles.title}>End this round?</Text>
               <Text style={styles.body}>
                 {hasScores ? 'No one can edit scores after this. Unplayed holes stay blank.' : 'No scores have been recorded. Ending now closes the card for everyone.'}
@@ -83,10 +83,11 @@ const styles = StyleSheet.create({
   scrim: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(25,29,25,0.38)' },
   sheet: {
     alignSelf: 'stretch', width: '100%', maxHeight: '100%', backgroundColor: COLORS.bg,
+    paddingBottom: 24, // SheetSurface adds the device's current bottom safe-area inset.
     borderTopWidth: 0, borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: 'hidden',
   },
   scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { alignSelf: 'center', width: '100%', maxWidth: 520, paddingHorizontal: 20, paddingTop: 24, paddingBottom: 12 },
+  content: { alignSelf: 'center', width: '100%', maxWidth: 520, paddingHorizontal: 20, paddingTop: 24 },
   title: { fontFamily: FONTS.headline, fontSize: 29, lineHeight: 36, letterSpacing: -0.6, color: COLORS.text },
   body: { fontFamily: FONTS.regular, fontSize: 17, lineHeight: 24, color: COLORS.textDim, marginTop: 8 },
   error: { fontFamily: FONTS.semibold, fontSize: 16, lineHeight: 22, color: COLORS.error, marginTop: 12 },
